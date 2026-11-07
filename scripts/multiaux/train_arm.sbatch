@@ -12,7 +12,7 @@
 #SBATCH -C nvidia-gpu
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=32G
-#SBATCH --time=08:00:00
+#SBATCH --time=05:00:00
 #SBATCH --signal=B:USR1@300
 #SBATCH --output=multiaux-%x-%j.out
 #

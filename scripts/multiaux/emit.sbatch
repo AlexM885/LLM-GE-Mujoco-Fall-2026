@@ -18,7 +18,7 @@
 #SBATCH -C "gpu-h200|gpu-h100|A100-80GB"
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=120G
-#SBATCH --time=08:00:00
+#SBATCH --time=04:00:00
 #SBATCH --output=multiaux-%x-%j.out
 #
 # Environment in: MULTIAUX_ROOT, MULTIAUX_REPO (common.sh defaults), and
