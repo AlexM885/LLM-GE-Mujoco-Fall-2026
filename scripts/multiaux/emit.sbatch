@@ -1,6 +1,6 @@
 #!/bin/bash
-# Stage 1c: the library emission ablation. Gemma-3 writes SAMPLES component
-# libraries in each of four modes from the same parents:
+# Stage 1c: the library emission ablation. A VLM (MODEL_ID, default Gemma-3)
+# writes SAMPLES component libraries in each of four modes from the same parents:
 #   visual    the parents' real frames (the treatment)
 #   blank     same prompt, blank frames          (does the VLM look at the frames?)
 #   shuffled  same frames, permuted across parents and time, labels unchanged:
@@ -8,7 +8,11 @@
 #             correct frame-to-label mapping matter: group attribution and/or
 #             order? not specifically motion)
 #   text      no frames, text prompt only        (what does the model write unseen?)
-# src/aux_library.py writes $MULTIAUX_ROOT/stage1/libraries/library_*.json; then
+# INPUT_FORMAT says how the frames reach the model: images (one image per frame,
+# Gemma-3), video (one video per parent, each after its label, for a
+# video-native model such as llava-hf/LLaVA-NeXT-Video-7B-32K-hf), or auto
+# (video when MODEL_ID or its config architectures say "video").
+# src/aux_library.py writes $MULTIAUX_ROOT/stage1/$OUT_NAME/library_*.json; then
 # analyze_libraries.py writes report.md / report.json there, including the
 # pre-registered pick of the library each mode contributes to Stage 2.
 #
@@ -23,6 +27,11 @@
 #
 # Environment in: MULTIAUX_ROOT, MULTIAUX_REPO (common.sh defaults), and
 #   SAMPLES (8)  MODEL_ID (google/gemma-3-27b-it; bf16 27B needs an 80 GB GPU)
+#   INPUT_FORMAT (auto | images | video)
+#   OUT_NAME (libraries): output dir $MULTIAUX_ROOT/stage1/$OUT_NAME, a plain name.
+#     A second model's run (e.g. MODEL_ID=llava-hf/LLaVA-NeXT-Video-7B-32K-hf
+#     OUT_NAME=libraries_video) gets its own dir and report; the Stage 2
+#     launchers read stage1/libraries only.
 #   MODES (visual,blank,shuffled,text)  ENV_ID (Walker2d-v5)  N_COMPONENTS (5)
 #   TEMPERATURE (0.7)  TOP_P (0.95)  SEED_BASE (0)  MAX_FRAMES_PER_PARENT (16)
 #   MAX_NEW_TOKENS (2048)  MIN_TOP / MIN_BOTTOM (2)
@@ -36,7 +45,8 @@
 #     env. A fresh cache would hold another copy of torch + transformers (tens
 #     of thousands of files on a file-count-limited scratch).
 #   EMIT_EXISTING=keep  run even though the output dir already has libraries
-#     (default: refuse, so two emission runs never mix in one report)
+#     (default: refuse, so two emission runs never mix in one report); never
+#     into a dir whose emit.env names another MODEL_ID (use OUT_NAME)
 # Parents: the genes of $MULTIAUX_ROOT/stage1/parents.txt whose capture finished.
 set -euo pipefail
 
@@ -49,6 +59,12 @@ ma_check_repo
 
 SAMPLES="${SAMPLES:-8}"
 MODEL_ID="${MODEL_ID:-google/gemma-3-27b-it}"
+INPUT_FORMAT="${INPUT_FORMAT:-auto}"
+OUT_NAME="${OUT_NAME:-libraries}"
+case "$INPUT_FORMAT" in auto|images|video) ;; *) ma_die "INPUT_FORMAT must be auto, images or video, got '$INPUT_FORMAT'" ;; esac
+ma_is_name "$OUT_NAME" && [ "$OUT_NAME" != . ] && [ "$OUT_NAME" != .. ] \
+    || ma_die "OUT_NAME must be a plain directory name (letters, digits, . _ -), got '$OUT_NAME'"
+[ "$OUT_NAME" != captures ] || ma_die "OUT_NAME=captures is the capture directory; pick another name"
 MODES="${MODES:-visual,blank,shuffled,text}"
 ENV_ID="${ENV_ID:-Walker2d-v5}"
 N_COMPONENTS="${N_COMPONENTS:-5}"
@@ -61,7 +77,7 @@ MIN_TOP="${MIN_TOP:-2}"
 MIN_BOTTOM="${MIN_BOTTOM:-2}"
 STAGE1="$MULTIAUX_ROOT/stage1"
 CAPTURES="$STAGE1/captures"
-OUT="$STAGE1/libraries"
+OUT="$STAGE1/$OUT_NAME"
 FITNESS_MAP="$STAGE1/fitness_map.json"
 [ -f "$STAGE1/parents.txt" ] || ma_die "$STAGE1/parents.txt missing (run launch_stage1.sh)"
 [ -f "$FITNESS_MAP" ] || ma_die "$FITNESS_MAP missing (select_parents.py writes it)"
@@ -79,8 +95,16 @@ TOP_IDS=$(IFS=,; echo "${TOP[*]}")
 BOTTOM_IDS=$(IFS=,; echo "${BOTTOM[*]}")
 
 mkdir -p "$OUT"
-if compgen -G "$OUT/library_*.json" >/dev/null && [ "${EMIT_EXISTING:-refuse}" != keep ]; then
-    ma_die "$OUT already has library_*.json; move it aside or set EMIT_EXISTING=keep"
+if compgen -G "$OUT/library_*.json" >/dev/null; then
+    [ "${EMIT_EXISTING:-refuse}" = keep ] \
+        || ma_die "$OUT already has library_*.json; move it aside, set OUT_NAME to write elsewhere, or set EMIT_EXISTING=keep"
+    # keep never puts a second model's libraries next to the first's (one report, Stage 2 picks).
+    PREV_MODEL=""
+    if [ -f "$OUT/emit.env" ]; then
+        PREV_MODEL=$(sed -n 's/^MODEL_ID=//p' "$OUT/emit.env" | tail -n 1)
+    fi
+    [ -z "$PREV_MODEL" ] || [ "$PREV_MODEL" = "$(printf '%q' "$MODEL_ID")" ] \
+        || ma_die "$OUT holds libraries of MODEL_ID=$PREV_MODEL; EMIT_EXISTING=keep would mix $MODEL_ID's into them; set OUT_NAME to write elsewhere"
 fi
 
 # Not the submitting shell's HF_HOME: env.sh sets it to an empty per-user cache.
@@ -88,7 +112,7 @@ export HF_HOME="${MULTIAUX_HF_HOME:-/storage/ice1/5/8/nsani3/hf_cache}"
 export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
 ma_check_hf_model "$HF_HOME" "$MODEL_ID" "$HF_HUB_OFFLINE"
 
-echo "[emit] $(hostname) job ${SLURM_JOB_ID:-local}: $MODEL_ID, modes $MODES x $SAMPLES samples"
+echo "[emit] $(hostname) job ${SLURM_JOB_ID:-local}: $MODEL_ID (input format $INPUT_FORMAT), modes $MODES x $SAMPLES samples -> $OUT"
 echo "[emit] top: $TOP_IDS   bottom: $BOTTOM_IDS"
 if command -v module >/dev/null 2>&1; then
     module load cuda 2>/dev/null || true
@@ -107,7 +131,8 @@ mkdir -p "$UV_CACHE_DIR"
 
 {
     echo "# emit.sbatch settings, $(date '+%F %T') job ${SLURM_JOB_ID:-local}"
-    printf '%s=%q\n' MODEL_ID "$MODEL_ID" MODES "$MODES" SAMPLES "$SAMPLES" TEMPERATURE "$TEMPERATURE" \
+    printf '%s=%q\n' MODEL_ID "$MODEL_ID" INPUT_FORMAT "$INPUT_FORMAT" OUT_NAME "$OUT_NAME" \
+        MODES "$MODES" SAMPLES "$SAMPLES" TEMPERATURE "$TEMPERATURE" \
         TOP_P "$TOP_P" SEED_BASE "$SEED_BASE" N_COMPONENTS "$N_COMPONENTS" \
         MAX_FRAMES_PER_PARENT "$MAX_FRAMES_PER_PARENT" MAX_NEW_TOKENS "$MAX_NEW_TOKENS" \
         TOP_IDS "$TOP_IDS" BOTTOM_IDS "$BOTTOM_IDS" ENV_ID "$ENV_ID" HF_HOME "$HF_HOME" \
@@ -126,7 +151,8 @@ env -u VIRTUAL_ENV uv run --isolated --project src/observer_env python src/aux_l
     --temperature "$TEMPERATURE" --top-p "$TOP_P" --seed-base "$SEED_BASE" \
     --model-id "$MODEL_ID" --backend hf --out-dir "$OUT" \
     --max-frames-per-parent "$MAX_FRAMES_PER_PARENT" --n-components "$N_COMPONENTS" \
-    --max-new-tokens "$MAX_NEW_TOKENS" --fitness-map "$FITNESS_MAP" || EMIT_RC=$?
+    --max-new-tokens "$MAX_NEW_TOKENS" --fitness-map "$FITNESS_MAP" \
+    --input-format "$INPUT_FORMAT" || EMIT_RC=$?
 
 compgen -G "$OUT/library_*.json" >/dev/null || ma_die "aux_library.py (rc=$EMIT_RC) wrote no library_*.json to $OUT"
 

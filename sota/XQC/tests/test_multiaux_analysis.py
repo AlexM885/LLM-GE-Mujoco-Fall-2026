@@ -629,7 +629,8 @@ def fake_slurm(tmp_path):
                MULTIAUX_ROOT=str(root), MULTIAUX_REPO=str(REPO), USER=os.environ.get("USER", "tester"))
     for k in ("TOTAL", "WEIGHTS", "LIBRARY", "ARM", "OUTER_SEEDS", "ARMS", "NUM_SEEDS", "MULTIAUX_SBATCH_EXTRA",
               "SLURM_JOB_ID", "SLURM_JOB_GPUS", "SLURM_GPUS_ON_NODE", "CUDA_VISIBLE_DEVICES", "REQUIRE_GPU",
-              "HF_HOME", "MULTIAUX_HF_HOME", "HF_HUB_OFFLINE", "MODEL_ID", "EXTRA_DRAWS", "RESUBMITS_LEFT",
+              "HF_HOME", "MULTIAUX_HF_HOME", "HF_HUB_OFFLINE", "MODEL_ID", "INPUT_FORMAT", "OUT_NAME",
+              "EXTRA_DRAWS", "RESUBMITS_LEFT",
               "MODE", "MAX_STEPS", "EVAL_INTERVAL"):
         env.pop(k, None)
 

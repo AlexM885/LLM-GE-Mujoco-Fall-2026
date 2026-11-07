@@ -701,3 +701,717 @@ def test_parse_components_tolerates_escaped_single_quote():
     text = '{"components": [{"name": "a", "description": "the walker\\\'s torso", "code": "def aux_reward(obs, action, info):\\n    return 0.5\\n"}]}'
     comps = al.parse_components(text)
     assert comps[0]["description"] == "the walker's torso"
+
+
+# --------------------------------------------------------------------------- #
+# Video input format (video-native models such as LLaVA-NeXT-Video)
+# --------------------------------------------------------------------------- #
+VIDEO_MODEL = "llava-hf/LLaVA-NeXT-Video-7B-32K-hf"
+
+
+def _video_args(args):
+    args = list(args)
+    args[args.index("google/gemma-3-27b-it")] = VIDEO_MODEL
+    return args
+
+
+@pytest.fixture(scope="module")
+def video_run(tmp_path_factory):
+    """The `run` fixture's 4 modes x 2 samples, mock backend, a video model id (auto -> video)."""
+    import copy
+    base = tmp_path_factory.mktemp("emit_video")
+    root = make_capture_root(str(base / "captures"))
+    fmap = base / "fitness.json"
+    fmap.write_text(json.dumps({g: v[1] for g, v in PARENTS.items()}))
+    out = base / "out"
+    calls = []
+    original = al.MockBackend.generate
+
+    def recording(self, user_text, frames, **kw):
+        calls.append({**copy.deepcopy(kw), "frames": list(frames), "text": user_text})
+        return original(self, user_text, frames, **kw)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(al.MockBackend, "generate", recording)
+        rc = al.main(_video_args(cli_args(root, out, fmap)))
+    libs = {(m, k): json.loads((out / f"library_{m}_s{k}.json").read_text())
+            for m in MODES for k in range(2)}
+    return {"rc": rc, "out": out, "libs": libs, "calls": calls,
+            "summary": json.loads((out / "summary.json").read_text())}
+
+
+def video_call(vrun, mode, seed, attempt=1):
+    return next(c for c in vrun["calls"]
+                if c["mode"] == mode and c["seed"] == seed and c["attempt"] == attempt)
+
+
+def clip_arrays(call):
+    v = call["video"]
+    return al.build_video_request(al.SYSTEM_PROMPT, v["segments"], v["clips"], v["frame_size"],
+                                  al.mock_load_frame)
+
+
+def test_video_format_recorded_and_auto_detected(video_run, run):
+    assert video_run["rc"] == 0
+    for lib in video_run["libs"].values():
+        assert lib["input_format"] == "video" and lib["usable"] and lib["model_id"] == VIDEO_MODEL
+    s = video_run["summary"]
+    assert s["input_format"] == "video" and s["input_format_requested"] == "auto"
+    assert "model id contains 'video'" in s["input_format_reason"]
+    assert s["video_frame_size"] == [FRAME_W, FRAME_H] and "<video>" in s["video_chat_template"]
+    # The image run (Gemma id) stays in the image format.
+    assert all(lib["input_format"] == "images" and lib["n_videos"] == 0 and lib["videos"] == []
+               for lib in run["libs"].values())
+    assert run["summary"]["input_format"] == "images" and run["summary"]["video_chat_template"] is None
+
+
+def test_video_labels_and_identical_text(video_run, run):
+    libs = video_run["libs"]
+    visual = libs[("visual", 0)]["prompt"]
+    for label in (
+        "  Video 1: parent P1 (top group, eval return 6931), 4 frames, env steps 406-442 every 12 steps\n",
+        "  Video 2: parent P2 (top group, eval return 5000), 4 frames, env steps 400-418 every 6 steps\n",
+        "  Video 3: parent P3 (bottom group, eval return 800), 3 frames, env steps 50-62 every 6 steps\n",
+        "  Video 4: parent P4 (bottom group, eval return 120), 4 frames, episode 0 env steps 106-118 "
+        "every 12 steps; episode 1 env steps 206-218 every 12 steps\n",
+    ):
+        assert label in visual
+    assert "You are given 4 videos, one per parent, each placed right after its label below." in visual
+    assert "red = left leg" in visual and "video numbers show the difference" in visual
+    assert "Images 1-4" not in visual and "image numbers" not in visual
+    # visual / blank / shuffled: byte-identical text and segments, for every sample.
+    for k in range(2):
+        segs = video_call(video_run, "visual", k)["video"]["segments"]
+        for mode in ("blank", "shuffled"):
+            assert libs[(mode, k)]["prompt"] == visual
+            assert libs[(mode, k)]["prompt_hash"] == libs[("visual", 0)]["prompt_hash"]
+            assert video_call(video_run, mode, k)["video"]["segments"] == segs
+    # Telemetry and state ranges are the image run's, byte for byte.
+    def block(prompt, start, end):
+        return prompt[prompt.index(start):prompt.index(end)]
+    image_visual = run["libs"][("visual", 0)]["prompt"]
+    for start, end in (("Telemetry per parent and episode:", "YOUR TASK"),
+                       ("Values seen in the states", "THE EVIDENCE")):
+        assert block(visual, start, end) == block(image_visual, start, end)
+    for c in video_run["calls"]:
+        for gene_id in PARENTS:
+            assert gene_id not in c["text"]
+
+
+def test_video_text_mode_differs_from_image_text_mode_only_in_the_no_visuals_line(video_run, run):
+    video_text = video_run["libs"][("text", 0)]["prompt"]
+    image_text = run["libs"][("text", 0)]["prompt"]
+    diff = [(a, b) for a, b in zip(image_text.splitlines(), video_text.splitlines()) if a != b]
+    assert len(image_text.splitlines()) == len(video_text.splitlines())
+    assert diff == [("IMAGES", "VIDEOS"),
+                    ("No images are available for this request: the rendered frames are",
+                     "No videos are available for this request: the rendered frames are")]
+    call = video_call(video_run, "text", 0)
+    assert call["frames"] == [] and call["video"]["clips"] == [] and call["video"]["frame_size"] is None
+    assert call["video"]["segments"] == [video_text]
+    messages, clips = clip_arrays(call)
+    assert clips == [] and [i["type"] for i in messages[1]["content"]] == ["text"]
+    lib = video_run["libs"][("text", 0)]
+    assert lib["n_videos"] == 0 and lib["videos"] == [] and lib["video_offsets"] is None
+    assert all(comp["evidence"].startswith("telemetry") for comp in lib["components"])
+
+
+def test_video_messages_put_each_video_after_its_label(video_run):
+    for mode in ("visual", "blank", "shuffled"):
+        call = video_call(video_run, mode, 0)
+        messages, clips = clip_arrays(call)
+        assert [m["role"] for m in messages] == ["system", "user"]
+        assert messages[0]["content"] == [{"type": "text", "text": al.SYSTEM_PROMPT}]
+        content = messages[1]["content"]
+        assert [i["type"] for i in content] == ["text", "video"] * 4 + ["text"]
+        for k in range(4):
+            label = call["video"]["clips"][k]["label"]
+            assert label.startswith(f"  Video {k + 1}: parent P{k + 1} ")
+            assert content[2 * k]["text"].endswith(label + "\n")
+        assert "".join(i["text"] for i in content if i["type"] == "text") == call["text"]
+        prompt = al.render_video_chat(messages)
+        al.check_video_prompt(prompt, [c["label"] for c in call["video"]["clips"]])
+        assert prompt.startswith("<<SYS>>\n" + al.SYSTEM_PROMPT + "\n<</SYS>>\n\n[INST] ")
+        assert prompt.endswith(" [/INST]") and prompt.count("<video>") == 4 and "<image>" not in prompt
+        assert video_run["libs"][(mode, 0)]["attempt_log"][0]["request"] == {
+            "n_videos": 4, "video_shapes": [[4, FRAME_H, FRAME_W, 3]] * 2 + [[3, FRAME_H, FRAME_W, 3],
+                                                                          [4, FRAME_H, FRAME_W, 3]]}
+
+
+def test_video_clips_per_mode(video_run, run):
+    root = os.path.dirname(os.path.dirname(os.path.dirname(video_call(video_run, "visual", 0)["frames"][0])))
+    _, visual = clip_arrays(video_call(video_run, "visual", 0))
+    # visual: one clip per parent, that parent's frames in temporal order.
+    for k, (gene_id, (_, _, frames)) in enumerate(PARENTS.items()):
+        picked = al.select_frames([{"episode": e, "step": s, "i": i} for i, (e, s) in enumerate(frames)], 4)
+        want = [al.png_decode(os.path.join(root, gene_id, "frames", f"frame_{f['i']:04d}_ep{f['episode']}_step{f['step']:04d}.png"))
+                for f in picked]
+        assert visual[k].dtype == np.uint8 and np.array_equal(visual[k], np.stack(want))
+    for k in range(2):
+        _, blank = clip_arrays(video_call(video_run, "blank", k))
+        assert [b.shape for b in blank] == [v.shape for v in visual] and not any(b.any() for b in blank)
+        call = video_call(video_run, "shuffled", k)
+        _, shuffled = clip_arrays(call)
+        lib = video_run["libs"][("shuffled", k)]
+        assert [s.shape for s in shuffled] == [v.shape for v in visual]
+        assert any(not np.array_equal(s, v) for s, v in zip(shuffled, visual))
+        # Slot for slot the image path's permutation: clip frames = the files image_order names.
+        flat = np.concatenate(shuffled)
+        for i, entry in enumerate(lib["image_order"]):
+            assert np.array_equal(flat[i], al.png_decode(os.path.join(root, *_gene_and_file(entry, lib))))
+        # Same permutation and truth record as the image format for the same seed.
+        assert lib["image_order"] == run["libs"][("shuffled", k)]["image_order"]
+        image_root = str(run["root"])
+        assert [os.path.relpath(f, root) for f in call["frames"]] == \
+            [os.path.relpath(f, image_root) for f in first_call(run, "shuffled", k)["frames"]]
+    assert video_call(video_run, "shuffled", 0)["frames"] != video_call(video_run, "shuffled", 1)["frames"]
+
+
+def _gene_and_file(entry, lib):
+    return lib["parents"][entry["parent"]]["gene_id"], entry["file"]
+
+
+def test_video_records(video_run):
+    for mode in ("visual", "blank", "shuffled"):
+        lib = video_run["libs"][(mode, 0)]
+        assert lib["n_videos"] == 4 and lib["n_images"] == 15 and lib["video_frame_size"] == [FRAME_W, FRAME_H]
+        assert [v["image_indices"] for v in lib["videos"]] == [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11],
+                                                               [12, 13, 14, 15]]
+        assert [(v["video_index"], v["parent"], v["role"], v["n_frames"]) for v in lib["videos"]] == \
+            [(1, "P1", "top", 4), (2, "P2", "top", 4), (3, "P3", "bottom", 3), (4, "P4", "bottom", 4)]
+        for video, offset in zip(lib["videos"], lib["video_offsets"]):
+            assert lib["prompt"][:offset].endswith("  " + video["label"] + "\n")
+        if mode == "blank":
+            assert all(e["blank"] for e in lib["image_order"])
+
+
+def test_video_repair_round_resends_the_same_videos(video_run):
+    first, repair = video_call(video_run, "shuffled", 0), video_call(video_run, "shuffled", 0, attempt=2)
+    lib = video_run["libs"][("shuffled", 0)]
+    assert repair["video"]["clips"] == first["video"]["clips"]
+    assert repair["video"]["segments"][:-1] == first["video"]["segments"][:-1]
+    assert repair["video"]["segments"][-1] == first["video"]["segments"][-1] + lib["repair_request"]
+    assert "".join(repair["video"]["segments"]) == repair["text"]
+
+
+def test_video_mock_path_imports_no_heavy_dependencies(tmp_path):
+    root = make_capture_root(str(tmp_path / "captures"))
+    argv = _video_args(cli_args(root, tmp_path / "out", modes="visual,blank,shuffled,text", samples=1))
+    code = ("import sys; sys.path.insert(0, %r); import aux_library as m; rc = m.main(%r); "
+            "bad = [k for k in ('torch', 'transformers', 'PIL', 'jinja2', 'gymnasium', 'jax', 'imageio') "
+            "if k in sys.modules]; print('HEAVY', bad); sys.exit(3 if bad else rc)"
+            % (os.path.join(REPO, "src"), argv))
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=REPO)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "HEAVY []" in proc.stdout and "input format: video" in proc.stdout
+    lib = json.loads((tmp_path / "out" / "library_visual_s0.json").read_text())
+    assert lib["input_format"] == "video" and lib["n_videos"] == 4
+
+
+def test_explicit_input_format_overrides_auto(tmp_path):
+    root = make_capture_root(str(tmp_path / "captures"))
+    assert al.main(cli_args(root, tmp_path / "v", modes="visual", samples=1,
+                            extra=["--input-format", "video"])) == 0
+    lib = json.loads((tmp_path / "v" / "library_visual_s0.json").read_text())
+    assert lib["model_id"] == "google/gemma-3-27b-it" and lib["input_format"] == "video"
+    assert al.main(_video_args(cli_args(root, tmp_path / "i", modes="visual", samples=1,
+                                        extra=["--input-format", "images"]))) == 0
+    lib = json.loads((tmp_path / "i" / "library_visual_s0.json").read_text())
+    assert lib["input_format"] == "images" and lib["n_videos"] == 0 and "Images 1-4" in lib["prompt"]
+    with pytest.raises(SystemExit):
+        al.main(cli_args(root, tmp_path / "x", extra=["--input-format", "gif"]))
+
+
+def test_resolve_input_format():
+    def archs(*names):
+        return lambda model_id, revision: list(names)
+
+    def never(model_id, revision):
+        raise AssertionError("config read")
+    assert al.resolve_input_format("auto", VIDEO_MODEL, "hf", get_architectures=never)[0] == "video"
+    assert al.resolve_input_format("auto", "Org/My-VIDEO-model", "mock", get_architectures=never)[0] == "video"
+    assert al.resolve_input_format("auto", "google/gemma-3-27b-it", "mock", get_architectures=never)[0] == "images"
+    fmt, why = al.resolve_input_format("auto", "org/clip7b", "hf",
+                                       get_architectures=archs("LlavaNextVideoForConditionalGeneration"))
+    assert fmt == "video" and "LlavaNextVideoForConditionalGeneration" in why
+    assert al.resolve_input_format("auto", "google/gemma-3-27b-it", "hf",
+                                   get_architectures=archs("Gemma3ForConditionalGeneration"))[0] == "images"
+    fmt, why = al.resolve_input_format("auto", "google/gemma-3-27b-it", "hf",
+                                       get_architectures=lambda m, r: None)
+    assert fmt == "images" and "unreadable" in why
+    assert al.resolve_input_format("images", VIDEO_MODEL, "hf", get_architectures=never) == ("images", "requested")
+    assert al.resolve_input_format("video", "google/gemma-3-27b-it", "hf", get_architectures=never)[0] == "video"
+
+    def broken(model_id, revision):
+        raise OSError("offline and not cached")
+    with pytest.raises(al.EmitError, match="pass --input-format"):
+        al.resolve_input_format("auto", "org/model", "hf", get_architectures=broken)
+
+
+def test_model_architectures_reads_a_local_config(tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps({"architectures": ["LlavaNextVideoForConditionalGeneration"]}))
+    assert al.model_architectures(str(tmp_path), "main") == ["LlavaNextVideoForConditionalGeneration"]
+    assert al.resolve_input_format("auto", str(tmp_path), "hf")[0] == "video"
+
+
+def test_sampling_from_env_matches_hfobserver():
+    assert al.sampling_from_env({}) == ({"do_sample": False}, None)
+    assert al.sampling_from_env({"VLM_OBSERVER_TEMPERATURE": "0.0", "VLM_OBSERVER_SEED": "3"}) == \
+        ({"do_sample": False}, None)
+    assert al.sampling_from_env({"VLM_OBSERVER_TEMPERATURE": "0.7", "VLM_OBSERVER_TOP_P": "0.95",
+                                 "VLM_OBSERVER_SEED": "3"}) == \
+        ({"do_sample": True, "temperature": 0.7, "top_p": 0.95}, 3)
+    assert al.sampling_from_env({"VLM_OBSERVER_TEMPERATURE": "0.5", "VLM_OBSERVER_SEED": "x"})[1] is None
+
+
+def _png_with_filters(img, filters):
+    """8-bit PNG of img (H, W, C) with the given filter type per row (all 5 PNG filters)."""
+    h, w, c = img.shape
+    ctype = {1: 0, 2: 4, 3: 2, 4: 6}[c]
+    flat = img.reshape(h, w * c).astype(int)
+    raw = b""
+    for y in range(h):
+        kind, cur = filters[y % len(filters)], flat[y]
+        prev = flat[y - 1] if y else np.zeros(w * c, int)
+        left = np.concatenate([np.zeros(c, int), cur[:-c]])
+        upleft = np.concatenate([np.zeros(c, int), prev[:-c]])
+        if kind == 0:
+            pred = np.zeros_like(cur)
+        elif kind == 1:
+            pred = left
+        elif kind == 2:
+            pred = prev
+        elif kind == 3:
+            pred = (left + prev) // 2
+        else:
+            pa, pb, pc = np.abs(prev - upleft), np.abs(left - upleft), np.abs(left + prev - 2 * upleft)
+            pred = np.where((pa <= pb) & (pa <= pc), left, np.where(pb <= pc, prev, upleft))
+        raw += bytes([kind]) + bytes(((cur - pred) % 256).astype(np.uint8))
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, ctype, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+@pytest.mark.parametrize("channels", [1, 2, 3, 4])
+def test_png_decode_all_filters_and_colour_types(tmp_path, channels):
+    rng = np.random.default_rng(channels)
+    img = rng.integers(0, 256, (11, 7, channels)).astype(np.uint8)
+    path = tmp_path / "f.png"
+    path.write_bytes(_png_with_filters(img, [0, 1, 2, 3, 4]))
+    rgb = img[:, :, :3] if channels >= 3 else np.repeat(img[:, :, :1], 3, axis=2)
+    assert np.array_equal(al.png_decode(str(path)), rgb)
+    path.write_bytes(al.png_bytes(5, 4, (9, 8, 7)))
+    assert np.array_equal(al.png_decode(str(path)), np.full((4, 5, 3), (9, 8, 7), np.uint8))
+
+
+def test_png_decode_matches_pillow(tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    rng = np.random.default_rng(0)
+    img = np.clip(np.cumsum(rng.integers(-9, 10, (40, 33, 3)), axis=1) + 128, 0, 255).astype(np.uint8)
+    path = tmp_path / "p.png"
+    Image.fromarray(img).save(path)
+    assert np.array_equal(al.png_decode(str(path)), img)
+
+
+def test_resize_nearest_and_frame_size(tmp_path):
+    frame = np.arange(6 * 8 * 3, dtype=np.uint8).reshape(6, 8, 3)
+    assert al.resize_nearest(frame, (8, 6)) is frame
+    assert al.resize_nearest(frame, (4, 3)).shape == (3, 4, 3)
+    assert np.array_equal(al.resize_nearest(frame, (16, 12))[::2, ::2], frame)
+    parents = []
+    for i, size in enumerate([(8, 6), (8, 6), (5, 5)]):
+        path = tmp_path / f"{i}.png"
+        path.write_bytes(al.png_bytes(*size))
+        parents.append(al.Parent(f"P{i}", f"g{i}", "top", "", {}, [{"episode": 0, "step": 0, "path": str(path)}]))
+    assert al.video_frame_size(parents) == (8, 6)
+    # A clip with an odd-sized frame is brought to the common size.
+    clips = al.plan_clips(parents, [f["path"] for p in parents for f in p.frames], ["  a", "  b", "  c"])
+    _, videos = al.build_video_request("s", ["x  a\n", "\n  b\n", "\n  c\n", "end"], clips, (8, 6),
+                                       al.mock_load_frame)
+    assert [v.shape for v in videos] == [(1, 6, 8, 3)] * 3
+
+
+def test_build_video_request_refuses_bad_layouts():
+    clips = [{"video_index": 1, "label": "  Video 1: x", "paths": ["p"]}]
+    load = lambda path, size: np.zeros((size[1], size[0], 3), np.uint8)   # noqa: E731
+    messages, videos = al.build_video_request("s", ["head\n  Video 1: x\n", "tail"], clips, (4, 2), load)
+    assert [i["type"] for i in messages[1]["content"]] == ["text", "video", "text"]
+    assert videos[0].shape == (1, 2, 4, 3)
+    with pytest.raises(al.EmitError, match="one more segment"):
+        al.build_video_request("s", ["head\n  Video 1: x\n"], clips, (4, 2), load)
+    with pytest.raises(al.EmitError, match="would not follow its label"):
+        al.build_video_request("s", ["head", "  Video 1: x\ntail"], clips, (4, 2), load)
+    with pytest.raises(al.EmitError, match="literal token"):
+        al.build_video_request("s", ["see <video>\n  Video 1: x\n", "tail"], clips, (4, 2), load)
+    with pytest.raises(al.EmitError, match="must be uint8"):
+        al.build_video_request("s", ["head\n  Video 1: x\n", "tail"], clips, (4, 2),
+                               lambda path, size: np.zeros((3, 3, 3), np.uint8))
+
+
+def test_check_video_prompt_and_token_runs():
+    good = "[INST] a\n  V1\n<video>\n  V2\n<video>\nend [/INST]"
+    al.check_video_prompt(good, ["  V1", "  V2"])
+    with pytest.raises(al.EmitError, match="1 <video> tokens for 2 videos"):
+        al.check_video_prompt("x  V1\n<video>  V2\n", ["  V1", "  V2"])
+    with pytest.raises(al.EmitError, match="not right after its label"):
+        al.check_video_prompt("<video>  V1\n<video>", ["  V1", "  V2"])
+    with pytest.raises(al.EmitError, match="contains <image>"):
+        al.check_video_prompt("<image>  V1\n<video>", ["  V1"])
+    v = 32000
+    assert al.video_token_runs([1, v, v, 5, v, v, v, v, 6, v], v) == [2, 4, 1]
+    assert al.check_video_token_runs([288, 288, 432], [2, 2, 3]) == 144
+    assert al.check_video_token_runs([], []) is None
+    with pytest.raises(al.EmitError, match="runs of video tokens"):
+        al.check_video_token_runs([288], [2, 2])           # a dropped or merged video
+    with pytest.raises(al.EmitError, match="different tokens per frame"):
+        al.check_video_token_runs([288, 288], [2, 3 * 2])  # every video expanded like the first
+    with pytest.raises(al.EmitError, match="not multiples"):
+        al.check_video_token_runs([289], [2])
+
+
+def test_video_chat_template_renders_like_render_video_chat():
+    """The jinja template (as transformers compiles it) equals the python mirror."""
+    jinja2 = pytest.importorskip("jinja2")
+    from jinja2.sandbox import ImmutableSandboxedEnvironment
+
+    def raise_exception(msg):
+        raise jinja2.exceptions.TemplateError(msg)
+    env = ImmutableSandboxedEnvironment(trim_blocks=True, lstrip_blocks=True,
+                                        extensions=["jinja2.ext.loopcontrols"])
+    env.globals["raise_exception"] = raise_exception
+    template = env.from_string(al.VIDEO_CHAT_TEMPLATE)
+    messages = [{"role": "system", "content": [{"type": "text", "text": "sys {{ x }} 'q'\n"}]},
+                {"role": "user", "content": [{"type": "text", "text": "a\n  Video 1: P1\n"}, {"type": "video"},
+                                             {"type": "text", "text": "\n  Video 2: P2\n"}, {"type": "video"},
+                                             {"type": "text", "text": "\n\n{% end %}\n"}]}]
+    rendered = template.render(messages=messages, add_generation_prompt=True, bos_token="<s>")
+    assert rendered == al.render_video_chat(messages)
+    assert rendered.count("<video>") == 2 and not rendered.startswith("<s>")
+
+
+# --- HFVideoObserver against stand-in torch / transformers modules ---------- #
+_SHIPPED_32K = "shipped LLaVA-NeXT-Video-7B-32K template"
+
+
+def _render_shipped_32k(messages):
+    """llava-hf/LLaVA-NeXT-Video-7B-32K-hf chat_template.json: images first, video items dropped."""
+    out = ""
+    for m in messages:
+        if m["role"] == "system":
+            out += "<<SYS>>\n" + m["content"][0]["text"] + "\n<</SYS>>\n\n"
+        elif m["role"] == "user":
+            out += "[INST] " + "".join("<image>\n" for i in m["content"] if i["type"] == "image")
+            out += "".join(i["text"] for i in m["content"] if i["type"] == "text") + " [/INST]"
+    return out
+
+
+class _FakeBatch(dict):
+    def to(self, device):
+        self["moved_to"] = device
+        return self
+
+
+class _FakeTokenizer:
+    bos_token_id, eos_token_id, pad_token_id, unk_token_id = 1, 2, 2, 0
+
+    def __init__(self, reply):
+        self.reply = reply
+
+    def convert_tokens_to_ids(self, token):
+        return {"<video>": 32000, "<image>": 32001}.get(token, 0)
+
+    def decode(self, ids, skip_special_tokens=False):
+        assert list(ids) == [7, 8, 9] and skip_special_tokens
+        return self.reply
+
+
+class _FakeProcessor:
+    video_token, image_token = "<video>", "<image>"
+
+    def __init__(self, reply, shipped=_render_shipped_32k):
+        self.tokenizer, self.video_processor, self.shipped = _FakeTokenizer(reply), object(), shipped
+        self.template_calls, self.calls = [], []
+
+    def apply_chat_template(self, messages, chat_template=None, add_generation_prompt=False, tokenize=True):
+        assert add_generation_prompt is True and tokenize is False
+        self.template_calls.append(chat_template)
+        if chat_template is None:
+            return self.shipped(messages)
+        assert chat_template == al.VIDEO_CHAT_TEMPLATE
+        return al.render_video_chat(messages)
+
+    def __call__(self, text=None, videos=None, return_tensors=None):
+        assert return_tensors == "pt" and isinstance(text, list) and len(text) == 1
+        self.calls.append({"text": text[0], "videos": videos})
+        ids, clips = [1], iter(videos or [])
+        for k, part in enumerate(text[0].split("<video>")):
+            if k:
+                ids += [32000] * (len(next(clips)) * 144)   # 144 tokens per frame, like the real one
+            ids += [100] * len(part)
+        batch = _FakeBatch(input_ids=np.array([ids]), attention_mask=np.ones((1, len(ids)), int))
+        if videos:
+            batch["pixel_values_videos"] = np.stack(videos)
+        return batch
+
+
+def _fake_heavy_modules(version, reply, *, shipped=_render_shipped_32k, has_class=True, context=32768,
+                        video_token_index=32000):
+    log = {"seeds": [], "generate": [], "from_pretrained": [], "processors": []}
+    torch = types.ModuleType("torch")
+    torch.bfloat16, torch.float16, torch.float32 = "bf16", "fp16", "fp32"
+    torch.__version__ = "fake"
+    torch.manual_seed = lambda s: log["seeds"].append(s)
+    torch.cuda = types.SimpleNamespace(is_available=lambda: False, manual_seed_all=lambda s: None)
+    import contextlib
+    torch.inference_mode = contextlib.nullcontext
+
+    class Model:
+        config = types.SimpleNamespace(text_config=types.SimpleNamespace(max_position_embeddings=context))
+        device = "cuda:0"
+
+        def eval(self):
+            return self
+
+        def generate(self, **kwargs):
+            log["generate"].append({k: v for k, v in kwargs.items()
+                                    if k not in ("input_ids", "attention_mask", "pixel_values_videos")})
+            log["generate"][-1]["videos_shape"] = getattr(kwargs.get("pixel_values_videos"), "shape", None)
+            return np.concatenate([kwargs["input_ids"], [[7, 8, 9]]], axis=1)
+
+    class ModelClass:
+        @staticmethod
+        def from_pretrained(model_id, **kwargs):
+            log["from_pretrained"].append((model_id, kwargs))
+            return Model()
+
+    class AutoProcessor:
+        @staticmethod
+        def from_pretrained(model_id, revision=None):
+            proc = _FakeProcessor(reply, shipped)
+            log["processors"].append(proc)
+            return proc
+
+    class AutoConfig:
+        @staticmethod
+        def from_pretrained(model_id, revision=None):
+            return types.SimpleNamespace(architectures=["LlavaNextVideoForConditionalGeneration"],
+                                         video_token_index=video_token_index)
+    tf = types.ModuleType("transformers")
+    tf.__version__, tf.AutoProcessor, tf.AutoConfig = version, AutoProcessor, AutoConfig
+    if has_class:
+        tf.LlavaNextVideoForConditionalGeneration = ModelClass
+    return {"torch": torch, "transformers": tf}, log
+
+
+@pytest.mark.parametrize("version,dtype_kw", [("5.22.2", "dtype"), ("4.57.1", "dtype"), ("4.49.0", "torch_dtype")])
+def test_hf_video_observer_call_shapes(tmp_path, monkeypatch, version, dtype_kw):
+    reply = al.MockBackend().generate("t", [], mode="visual", seed=0, attempt=1, n_requested=5, exclude=[])
+    modules, log = _fake_heavy_modules(version, reply)
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(al.HFVideoObserver, "load_frame", staticmethod(al.mock_load_frame))
+    root = make_capture_root(str(tmp_path / "captures"))
+    args = _video_args(cli_args(root, tmp_path / "out", modes="visual,shuffled,text", samples=2,
+                                extra=["--max-new-tokens", "64"]))
+    args[args.index("mock")] = "hf"
+    args[args.index("--max-frames-per-parent") + 1] = "3"     # equal clip lengths, as the real run
+    assert al.main(args) == 0
+    model_id, kwargs = log["from_pretrained"][0]
+    assert len(log["from_pretrained"]) == 1 and model_id == VIDEO_MODEL
+    assert kwargs == {"revision": "main", "device_map": "auto", dtype_kw: "bf16"}
+    proc = log["processors"][0]
+    # Load-time check rendered the shipped template; every request used VIDEO_CHAT_TEMPLATE.
+    assert proc.template_calls[0] is None and set(proc.template_calls[3:]) == {al.VIDEO_CHAT_TEMPLATE}
+    visual = [c for c in proc.calls if c["videos"]]
+    text = [c for c in proc.calls if not c["videos"]]
+    assert len(visual) == 4 and len(text) == 2            # 2 modes x 2 samples, 2 text samples
+    for c in visual:
+        assert [v.shape for v in c["videos"]] == [(3, FRAME_H, FRAME_W, 3)] * 4
+        assert all(v.dtype == np.uint8 for v in c["videos"]) and c["text"].count("<video>") == 4
+    assert all(c["text"].count("<video>") == 0 for c in text)
+    gen = log["generate"][0]
+    assert gen == {"do_sample": True, "temperature": 0.7, "top_p": 0.95, "max_new_tokens": 64,
+                   "pad_token_id": 2, "moved_to": "cuda:0", "videos_shape": (4, 3, FRAME_H, FRAME_W, 3)}
+    assert log["seeds"] == [0, 1, 0, 1, 0, 1]             # sample seed, per request, as HFObserver
+    lib = json.loads((tmp_path / "out" / "library_visual_s1.json").read_text())
+    assert lib["usable"] and lib["backend"] == "hf" and lib["input_format"] == "video"
+    req = lib["attempt_log"][0]["request"]
+    assert req["video_tokens_per_video"] == [432] * 4 and req["video_tokens_per_frame"] == 144
+    assert req["frames_per_video"] == [3] * 4 and req["seed"] == 1 and req["new_tokens"] == 3
+    text_lib = json.loads((tmp_path / "out" / "library_text_s0.json").read_text())
+    assert text_lib["usable"] and text_lib["attempt_log"][0]["request"]["video_tokens_per_video"] == []
+    info = json.loads((tmp_path / "out" / "summary.json").read_text())["backend_info"]
+    assert info["model_class"] == "LlavaNextVideoForConditionalGeneration" and info["transformers_version"] == version
+    assert info["shipped_chat_template_renders_video"] is False and info["video_token_id"] == 32000
+
+
+def test_hf_video_observer_greedy_seeds_nothing(tmp_path, monkeypatch):
+    reply = al.MockBackend().generate("t", [], mode="visual", seed=0, attempt=1, n_requested=5, exclude=[])
+    modules, log = _fake_heavy_modules("5.22.2", reply)
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    obs = al.HFVideoObserver(VIDEO_MODEL, "main", max_new_tokens=8)
+    monkeypatch.setenv("VLM_OBSERVER_TEMPERATURE", "0")
+    monkeypatch.setenv("VLM_OBSERVER_SEED", "5")
+    assert obs.observe("sys", ["just text"], [], None) == reply
+    assert log["generate"][0]["do_sample"] is False and "temperature" not in log["generate"][0]
+    assert log["seeds"] == [] and log["generate"][0]["videos_shape"] is None
+
+
+@pytest.mark.parametrize("change,message", [
+    ({"has_class": False}, "has no LlavaNextVideoForConditionalGeneration"),
+    ({"shipped": lambda messages: "USER: " + messages[-1]["content"][0]["text"] + " ASSISTANT:"},
+     "VIDEO_CHAT_TEMPLATE renders"),
+    ({"video_token_index": 31999}, "but 31999 in the config"),
+])
+def test_hf_video_observer_refuses_mismatched_models(monkeypatch, change, message):
+    modules, _ = _fake_heavy_modules("5.22.2", "{}", **change)
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    with pytest.raises(RuntimeError, match=message):
+        al.HFVideoObserver(VIDEO_MODEL, "main")
+
+
+def test_hf_video_observer_refuses_a_prompt_beyond_the_context(monkeypatch, tmp_path):
+    modules, log = _fake_heavy_modules("5.22.2", "{}", context=100)
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    obs = al.HFVideoObserver(VIDEO_MODEL, "main", max_new_tokens=50)
+    with pytest.raises(RuntimeError, match="exceeds the 100-token context"):
+        obs.observe("sys", ["x" * 80], [], None)
+    assert log["generate"] == []
+
+
+class _FrameSamplingProcessor(_FakeProcessor):
+    """Keeps every other frame, with proportionally fewer video tokens (do_sample_frames-like)."""
+
+    def __call__(self, text=None, videos=None, return_tensors=None):
+        return super().__call__(text=text, videos=[v[::2] for v in videos] if videos else videos,
+                                return_tensors=return_tensors)
+
+
+def test_hf_video_observer_refuses_a_processor_that_drops_frames(monkeypatch):
+    modules, log = _fake_heavy_modules("5.22.2", "{}")
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(al.HFVideoObserver, "load_frame",
+                        staticmethod(lambda path, size: np.zeros((size[1], size[0], 3), np.uint8)))
+    obs = al.HFVideoObserver(VIDEO_MODEL, "main", max_new_tokens=8)
+    clips = [{"video_index": 1, "label": "  Video 1: x", "paths": ["a", "b", "c", "d"]}]
+    obs.processor.__class__ = _FrameSamplingProcessor
+    # 2 of 4 frames -> 288 tokens = 72 per frame: the token-run check alone would accept it.
+    with pytest.raises(RuntimeError, match="frames were dropped, sampled or merged"):
+        obs.observe("sys", ["head\n  Video 1: x\n", "tail"], clips, (4, 2))
+    assert log["generate"] == []
+    obs.processor.__class__ = _FakeProcessor
+    obs.observe("sys", ["head\n  Video 1: x\n", "tail"], clips, (4, 2))
+    assert obs.last_request_info["pixel_values_videos_shape"] == [1, 4, 2, 4, 3]
+    assert obs.last_request_info["video_tokens_per_video"] == [4 * 144]
+
+
+def test_hf_video_format_needs_equal_clip_lengths(tmp_path, monkeypatch):
+    monkeypatch.setattr(al, "HFVideoObserver", lambda *a, **k: pytest.fail("model loaded"))
+    root = make_capture_root(str(tmp_path / "captures"))
+    args = _video_args(cli_args(root, tmp_path / "out", modes="visual,text", samples=1))
+    args[args.index("mock")] = "hf"
+    assert al.main(args) == 2                                  # P3 has 3 frames, the others 4
+
+
+# --- emit.sbatch: MODEL_ID / INPUT_FORMAT / OUT_NAME ------------------------- #
+def _emit_env(tmp_path, **extra):
+    root = tmp_path / "multiaux"
+    s1 = root / "stage1"
+    for gene, role in (("g_a", "top"), ("g_b", "top"), ("g_c", "bottom"), ("g_d", "bottom")):
+        (s1 / "captures" / gene).mkdir(parents=True)
+        (s1 / "captures" / gene / "manifest.json").write_text("{}")
+        (s1 / "captures" / gene / "states.npz").write_text("")
+    (s1 / "parents.txt").write_text("g_a top /x\ng_b top /x\ng_c bottom /x\ng_d bottom /x\n")
+    (s1 / "fitness_map.json").write_text("{}")
+    hf = tmp_path / "hf"
+    snap = hf / "hub" / f"models--{VIDEO_MODEL.replace('/', '--')}" / "snapshots" / "abc"
+    snap.mkdir(parents=True)
+    (snap / "config.json").write_text("{}")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    # uv stand-in: record the aux_library.py arguments, write nothing, fail.
+    (bin_dir / "uv").write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@" > "$FAKE_UV_ARGS"\nexit 3\n')
+    (bin_dir / "uv").chmod(0o755)
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("MODEL_ID", "INPUT_FORMAT", "OUT_NAME", "HF_HOME", "HF_HUB_OFFLINE", "SLURM_JOB_ID",
+                        "EMIT_EXISTING", "MODES", "SAMPLES")}
+    env.update(PATH=f"{bin_dir}:{os.environ['PATH']}", MULTIAUX_ROOT=str(root), MULTIAUX_REPO=REPO,
+               MULTIAUX_HF_HOME=str(hf), MULTIAUX_UV_CACHE_DIR=str(tmp_path / "uvcache"),
+               FAKE_UV_ARGS=str(tmp_path / "uv_args.txt"), **extra)
+    return root, env
+
+
+def _run_emit(env):
+    return subprocess.run(["bash", os.path.join(REPO, "scripts", "multiaux", "emit.sbatch")],
+                          env=env, capture_output=True, text=True)
+
+
+def test_emit_sbatch_video_run_gets_its_own_dir(tmp_path):
+    root, env = _emit_env(tmp_path, MODEL_ID=VIDEO_MODEL, OUT_NAME="libraries_video")
+    gemma = root / "stage1" / "libraries"
+    gemma.mkdir()
+    (gemma / "library_visual_s0.json").write_text("{}")     # Gemma's libraries do not block this run
+    r = _run_emit(env)
+    out = root / "stage1" / "libraries_video"
+    assert r.returncode != 0 and f"wrote no library_*.json to {out}" in r.stderr, r.stderr
+    args = (tmp_path / "uv_args.txt").read_text().splitlines()
+    assert args[args.index("--model-id") + 1] == VIDEO_MODEL
+    assert args[args.index("--out-dir") + 1] == str(out)
+    assert args[args.index("--input-format") + 1] == "auto"
+    settings = (out / "emit.env").read_text()
+    assert "INPUT_FORMAT=auto" in settings and "OUT_NAME=libraries_video" in settings
+    assert f"MODEL_ID={VIDEO_MODEL}" in settings
+    assert sorted(os.listdir(gemma)) == ["library_visual_s0.json"]
+    r = _run_emit(dict(env, INPUT_FORMAT="video"))
+    assert "already has library_*.json" not in r.stderr
+    args = (tmp_path / "uv_args.txt").read_text().splitlines()
+    assert args[args.index("--input-format") + 1] == "video"
+
+
+def test_emit_sbatch_defaults_and_refusals(tmp_path):
+    root, env = _emit_env(tmp_path)
+    r = _run_emit(dict(env, OUT_NAME="../elsewhere"))
+    assert r.returncode != 0 and "OUT_NAME must be a plain directory name" in r.stderr
+    r = _run_emit(dict(env, INPUT_FORMAT="frames"))
+    assert r.returncode != 0 and "INPUT_FORMAT must be auto, images or video" in r.stderr
+    assert not (tmp_path / "uv_args.txt").exists()
+    # Default model (Gemma) is not in this cache: the preflight names it; nothing runs.
+    r = _run_emit(env)
+    assert r.returncode != 0 and "has no snapshot of google/gemma-3-27b-it" in r.stderr
+    r = _run_emit(dict(env, MODEL_ID=VIDEO_MODEL))
+    assert f"wrote no library_*.json to {root / 'stage1' / 'libraries'}" in r.stderr, r.stderr
+    args = (tmp_path / "uv_args.txt").read_text().splitlines()
+    assert args[args.index("--input-format") + 1] == "auto"
+    assert args[args.index("--out-dir") + 1] == str(root / "stage1" / "libraries")
+    r = _run_emit(dict(env, MODEL_ID=VIDEO_MODEL, OUT_NAME="captures"))
+    assert r.returncode != 0 and "OUT_NAME=captures is the capture directory" in r.stderr
+
+
+def test_emit_sbatch_never_mixes_models_in_one_dir(tmp_path):
+    root, env = _emit_env(tmp_path, MODEL_ID=VIDEO_MODEL)
+    gemma = root / "stage1" / "libraries"
+    gemma.mkdir()
+    (gemma / "library_visual_s0.json").write_text("{}")
+    (gemma / "emit.env").write_text("# gemma run\nMODEL_ID=google/gemma-3-27b-it\nINPUT_FORMAT=auto\n")
+    before = {p.name: p.read_text() for p in gemma.iterdir()}
+    # Video model without OUT_NAME: refused, and the message points at OUT_NAME.
+    r = _run_emit(env)
+    assert r.returncode != 0 and "already has library_*.json" in r.stderr and "OUT_NAME" in r.stderr
+    # EMIT_EXISTING=keep does not let a second model write into the Gemma dir.
+    r = _run_emit(dict(env, EMIT_EXISTING="keep"))
+    assert r.returncode != 0 and "holds libraries of MODEL_ID=google/gemma-3-27b-it" in r.stderr, r.stderr
+    assert not (tmp_path / "uv_args.txt").exists()
+    assert {p.name: p.read_text() for p in gemma.iterdir()} == before
+    # The same model may keep going in its own dir.
+    video = root / "stage1" / "libraries_video"
+    video.mkdir()
+    (video / "library_visual_s0.json").write_text("{}")
+    (video / "emit.env").write_text(f"MODEL_ID={VIDEO_MODEL}\n")
+    r = _run_emit(dict(env, OUT_NAME="libraries_video", EMIT_EXISTING="keep"))
+    assert "holds libraries of" not in r.stderr and (tmp_path / "uv_args.txt").exists(), r.stderr

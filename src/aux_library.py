@@ -21,6 +21,27 @@ All conditions get byte-identical telemetry and state-range text, and the same
 sampling seeds (seed_base + sample index), so sample k of every mode differs
 only in what the images show.
 
+Input formats (``--input-format``, recorded in every library and summary.json):
+
+    images    each frame is a separate image after the prompt text (Gemma-3
+              via behavior_observer.HFObserver). An image model has no frame
+              order encoding, so it cannot perceive motion across frames.
+    video     one video per parent for a video-native model (LLaVA-NeXT-Video
+              via HFVideoObserver below), each placed right after its label.
+              Same mode semantics: visual = the parent's frames in order;
+              blank = an all-black clip of the same length and size; shuffled
+              = the image path's permuted frame assignment, slot for slot,
+              cut into per-parent clips (image_order records the truth as for
+              images); text = no videos.
+    auto      (default) video when the model id contains "video" (any case)
+              or, for --backend hf, a config.json architectures name contains
+              "Video"; images otherwise.
+
+Within one input format visual/blank/shuffled get byte-identical text. The
+image format's prompts are unchanged; the video format's text mode differs from
+the image format's text mode only in the line saying no videos/images are
+available ("VIDEOS ... No videos" instead of "IMAGES ... No images").
+
 Why the checks below exist:
 
 - The old single-snippet prompt (templates/AuxReward/emit_walker2d.txt)
@@ -49,7 +70,8 @@ Why the checks below exist:
 Runs in the VLM observer env (src/observer_env: torch, transformers, pillow;
 no gymnasium/jax), so this module must not import xqc.envs; it loads the
 standalone sandbox copy sota/MujocoRL/aux_reward_sandbox.py by path. The mock
-backend imports nothing beyond numpy and the standard library.
+backend imports nothing beyond numpy and the standard library, in both input
+formats (it decodes PNG frames itself and builds the same video request).
 
 Usage (from the repo root)::
 
@@ -58,6 +80,8 @@ Usage (from the repo root)::
         --modes visual,blank,shuffled,text --samples 4 \
         --temperature 0.7 --top-p 0.95 --seed-base 0 \
         --model-id google/gemma-3-27b-it --backend hf --out-dir OUT
+    # video-native model: same flags, --model-id llava-hf/LLaVA-NeXT-Video-7B-32K-hf
+    # (--input-format auto picks video from the id)
 
 Outputs ``OUT/library_<mode>_s<k>.json`` (schema aux-reward-library-v1 plus
 provenance) and ``OUT/summary.json``. Exit status 1 when no library at all was
@@ -68,6 +92,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import collections
 import contextlib
 import copy
 import datetime as _dt
@@ -116,6 +141,41 @@ MAX_COMPONENTS = 8
 PROMPT_REVISION = "library-v1"
 MODES = ("visual", "blank", "shuffled", "text")
 IMAGE_MODES = ("visual", "blank", "shuffled")
+INPUT_FORMATS = ("images", "video")
+#: Used when a video checkpoint's config names no architecture.
+DEFAULT_VIDEO_MODEL_CLASS = "LlavaNextVideoForConditionalGeneration"
+VIDEO_TOKEN = "<video>"
+IMAGE_TOKEN = "<image>"
+
+#: Chat template for the video input format. It is the format of
+#: llava-hf/LLaVA-NeXT-Video-7B-32K-hf's own chat_template.json (Mistral
+#: [INST], system turn in <<SYS>> tags, no BOS: the tokenizer adds it), with
+#: one change: the user turn's items are rendered IN ORDER, a video item as
+#: "<video>". The shipped template renders only image items, all of them
+#: before all text, and drops video items, so with it the prompt would carry
+#: no video at all. HFVideoObserver checks at load time that the checkpoint's
+#: template frames a text-only conversation exactly like this one, and before
+#: every call that the rendered prompt equals render_video_chat().
+VIDEO_CHAT_TEMPLATE = (
+    "{%- for message in messages -%}"
+    "{%- if message['role'] == 'system' -%}"
+    "{{ '<<SYS>>\\n' + message['content'][0]['text'] + '\\n<</SYS>>\\n\\n' }}"
+    "{%- elif message['role'] == 'user' -%}"
+    "{{ '[INST] ' }}"
+    "{%- for item in message['content'] -%}"
+    "{%- if item['type'] == 'text' -%}{{ item['text'] }}"
+    "{%- elif item['type'] == 'video' -%}{{ '<video>' }}"
+    "{%- elif item['type'] == 'image' -%}{{ '<image>' }}"
+    "{%- else -%}{{ raise_exception('unknown content type ' + item['type']) }}"
+    "{%- endif -%}"
+    "{%- endfor -%}"
+    "{{ ' [/INST]' }}"
+    "{%- elif message['role'] == 'assistant' -%}"
+    "{{ ' ' + message['content'][0]['text'] + '</s> ' }}"
+    "{%- else -%}{{ raise_exception('Only system, user and assistant roles are supported!') }}"
+    "{%- endif -%}"
+    "{%- endfor -%}"
+)
 MIN_USABLE = 3
 MAX_VALIDATION_STATES = 2000
 MAX_FAIL_RATE = 0.01
@@ -508,31 +568,86 @@ def render_image_labels(parents: Sequence[Parent]) -> list:
     return lines
 
 
-def build_prompt(ev: Evidence, mode: str, n_components: int) -> str:
-    """User text for one mode. visual/blank/shuffled get identical text."""
+def render_video_labels(parents: Sequence[Parent]) -> list:
+    """One label line per parent's clip, describing the visual slots.
+
+    "  Video 1: parent P1 (top group, eval return 6931), 16 frames, env steps
+    400-520 every 8 steps"; a clip that spans several runs (episodes or
+    strides) lists each run with its episode.
+    """
+    labels = []
+    for k, p in enumerate(parents, 1):
+        runs = _frame_runs(p.frames)
+        parts = []
+        for run in runs:
+            if len(run) == 1:
+                steps = f"env step {run[0]['step']}"
+            else:
+                stride = run[1]["step"] - run[0]["step"]
+                every = "every step" if stride == 1 else f"every {stride} steps"
+                steps = f"env steps {run[0]['step']}-{run[-1]['step']} {every}"
+            parts.append(steps if len(runs) == 1 else f"episode {run[0]['episode']} {steps}")
+        n = len(p.frames)
+        labels.append(f"  Video {k}: parent {p.pid} ({p.role} group, {p.score_label}), "
+                      f"{n} frame{'' if n == 1 else 's'}, " + "; ".join(parts))
+    return labels
+
+
+#: Stands in for <<IMAGES>> until the text is split where the videos go.
+_VISUAL_SLOT = "\x00visual-evidence\x00"
+
+
+def build_prompt_segments(ev: Evidence, mode: str, n_components: int,
+                          input_format: str = "images") -> list:
+    """User text for one mode, split where the videos go.
+
+    Image format, and text mode in either format: one segment (images, if
+    any, follow the whole text). Video format, visual modes: one segment more
+    than there are parents; video k goes between segments k-1 and k, right
+    after the line with its label. visual/blank/shuffled get identical
+    segments for a given input format; joined, they are the recorded prompt.
+    """
+    if input_format not in INPUT_FORMATS:
+        raise EmitError(f"unknown input format {input_format!r}")
+    video = input_format == "video"
+    tail_segments: list = []
     if mode == "text":
-        images = ("IMAGES\nNo images are available for this request: the rendered frames are\n"
+        head, noun = ("VIDEOS", "videos") if video else ("IMAGES", "images")
+        visual = (f"{head}\nNo {noun} are available for this request: the rendered frames are\n"
                   "withheld. Rely on the telemetry and the recorded state values.")
         evidence_rule = ('the word "telemetry", then which parents and which telemetry\n'
                          "          values motivated the component.")
     else:
-        labels = render_image_labels(ev.parents)
         colours = ""
         if ev.leg_colors:
             colours = ("The legs are painted so they can be told apart: "
                        + ", ".join(f"{c} = {limb}" for c, limb in sorted(ev.leg_colors.items()))
                        + ".\n")
-        images = (f"IMAGES\nYou are given {sum(len(p.frames) for p in ev.parents)} images, "
-                  "attached after this text in exactly this order.\nThey are rendered frames "
-                  "of the rollouts; the frames of each parent are in temporal order.\n"
-                  + colours + "\n".join(labels))
-        evidence_rule = ("which parents and image numbers show the difference this\n"
-                         "          component targets (what the top group does and the bottom\n"
-                         "          group does not).")
+        if video:
+            labels = render_video_labels(ev.parents)
+            if not labels:
+                raise EmitError("the video format needs at least one parent")
+            visual = (f"VIDEOS\nYou are given {len(labels)} videos, one per parent, each placed "
+                      "right after its label below.\nThey are rendered clips of the rollouts; "
+                      "the frames of each video are in temporal order.\n"
+                      + colours + labels[0] + "\n")
+            tail_segments = ["\n" + label + "\n" for label in labels[1:]]
+            evidence_rule = ("which parents and video numbers show the difference this\n"
+                             "          component targets (what the top group does and the bottom\n"
+                             "          group does not).")
+        else:
+            labels = render_image_labels(ev.parents)
+            visual = (f"IMAGES\nYou are given {sum(len(p.frames) for p in ev.parents)} images, "
+                      "attached after this text in exactly this order.\nThey are rendered frames "
+                      "of the rollouts; the frames of each parent are in temporal order.\n"
+                      + colours + "\n".join(labels))
+            evidence_rule = ("which parents and image numbers show the difference this\n"
+                             "          component targets (what the top group does and the bottom\n"
+                             "          group does not).")
     text = ev.template
     for key, value in (("<<INFO>>", render_info_rule(ev.spec)),
                        ("<<STATE_RANGES>>", ev.ranges_text),
-                       ("<<IMAGES>>", images),
+                       ("<<IMAGES>>", _VISUAL_SLOT),
                        ("<<TELEMETRY>>", ev.telemetry_text),
                        ("<<EVIDENCE_RULE>>", evidence_rule),
                        ("<<N_COMPONENTS>>", str(n_components))):
@@ -540,7 +655,17 @@ def build_prompt(ev: Evidence, mode: str, n_components: int) -> str:
     leftover = re.findall(r"<<[A-Z_]+>>", text)
     if leftover:
         raise EmitError(f"template has unfilled placeholders {sorted(set(leftover))}")
-    return text
+    if text.count(_VISUAL_SLOT) != 1:
+        raise EmitError("the template must contain <<IMAGES>> exactly once")
+    before, after = text.split(_VISUAL_SLOT)
+    if not (video and mode != "text"):
+        return [before + visual + after]
+    return [before + visual] + tail_segments + [after]
+
+
+def build_prompt(ev: Evidence, mode: str, n_components: int, input_format: str = "images") -> str:
+    """User text for one mode. visual/blank/shuffled get identical text."""
+    return "".join(build_prompt_segments(ev, mode, n_components, input_format))
 
 
 def load_template(robot: str) -> str:
@@ -565,7 +690,8 @@ def png_size(path: str) -> tuple:
     with open(path, "rb") as fh:
         head = fh.read(24)
     if len(head) < 24 or head[:8] != _PNG_SIG or head[12:16] != b"IHDR":
-        raise EmitError(f"{path} is not a PNG; blank mode needs PNG frames to size its images")
+        raise EmitError(f"{path} is not a PNG; blank images and video clips are sized "
+                        "from PNG headers")
     return struct.unpack(">II", head[16:24])
 
 
@@ -634,6 +760,257 @@ def plan_images(mode: str, parents: Sequence[Parent], seed: int, out_dir: str) -
         paths.append(path)
         image_order.append(entry)
     return paths, image_order
+
+
+# --------------------------------------------------------------------------- #
+# Videos per mode (video input format)
+# --------------------------------------------------------------------------- #
+def plan_clips(parents: Sequence[Parent], frames: Sequence[str], labels: Sequence[str]) -> list:
+    """Per-parent clips over plan_images' slot-ordered frame paths.
+
+    plan_images orders the slots parent by parent, each parent's frames in
+    temporal order, so clip k is the run of slots of parent k: its real frames
+    in order (visual), black frames (blank), or whatever the permutation put
+    into those slots (shuffled; the label still describes the slots, exactly
+    as an image label does). image_order stays the record of what was shown.
+    """
+    if len(labels) != len(parents):
+        raise EmitError(f"{len(labels)} video labels for {len(parents)} parents")
+    clips, start = [], 0
+    for k, (p, label) in enumerate(zip(parents, labels), 1):
+        n = len(p.frames)
+        if n < 1:
+            raise EmitError(f"parent {p.pid} has no frames for its video")
+        clips.append({"video_index": k, "parent": p.pid, "role": p.role, "label": label,
+                      "paths": list(frames[start:start + n]),
+                      "image_indices": list(range(start + 1, start + n + 1))})
+        start += n
+    if start != len(frames):
+        raise EmitError(f"{len(frames)} planned frames but the parents have {start}")
+    return clips
+
+
+def video_frame_size(parents: Sequence[Parent]) -> tuple:
+    """(width, height) that every video frame is brought to.
+
+    The most common size among the parents' frames (ties: the first in slot
+    order). It depends only on the parents, so the visual, blank and shuffled
+    clips of a run all have one shape.
+    """
+    sizes = [tuple(png_size(f["path"])) for p in parents for f in p.frames]
+    if not sizes:
+        raise EmitError("no frames to size the videos from")
+    counts = collections.Counter(sizes)
+    best = max(counts.values())
+    return next(s for s in sizes if counts[s] == best)
+
+
+def _unfilter_row(kind: int, line: list, prev: list, bpp: int) -> list:
+    """PNG filter types 3 (Average) and 4 (Paeth), in place on a list of ints."""
+    for x in range(len(line)):
+        a = line[x - bpp] if x >= bpp else 0
+        b = prev[x]
+        if kind == 3:
+            line[x] = (line[x] + ((a + b) >> 1)) & 255
+        else:
+            c = prev[x - bpp] if x >= bpp else 0
+            pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+            line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+    return line
+
+
+def png_decode(path: str) -> np.ndarray:
+    """(H, W, 3) uint8 RGB from an 8-bit non-interlaced PNG, without pillow.
+
+    The mock backend's frame loader (the real video observer uses pillow).
+    Gray, gray+alpha, RGB and RGBA are supported; alpha is dropped.
+    """
+    with open(path, "rb") as fh:
+        data = fh.read()
+    if data[:8] != _PNG_SIG:
+        raise EmitError(f"{path} is not a PNG")
+    pos, ihdr, idat = 8, None, []
+    while pos + 8 <= len(data):
+        (length,) = struct.unpack(">I", data[pos:pos + 4])
+        tag, body = data[pos + 4:pos + 8], data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if tag == b"IHDR":
+            ihdr = struct.unpack(">IIBBBBB", body[:13])
+        elif tag == b"IDAT":
+            idat.append(body)
+        elif tag == b"IEND":
+            break
+    if ihdr is None:
+        raise EmitError(f"{path}: PNG without IHDR")
+    width, height, depth, ctype, _, _, interlace = ihdr
+    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(ctype)
+    if depth != 8 or channels is None or interlace:
+        raise EmitError(f"{path}: unsupported PNG (bit depth {depth}, colour type {ctype}, "
+                        f"interlace {interlace})")
+    stride = width * channels
+    raw = np.frombuffer(zlib.decompress(b"".join(idat)), dtype=np.uint8)
+    if raw.size != height * (stride + 1):
+        raise EmitError(f"{path}: truncated PNG data")
+    rows = raw.reshape(height, stride + 1)
+    out = np.empty((height, stride), dtype=np.uint8)
+    prev = np.zeros(stride, dtype=np.int64)
+    for y in range(height):
+        kind, line = int(rows[y, 0]), rows[y, 1:].astype(np.int64)
+        if kind == 0:
+            cur = line
+        elif kind == 1:   # Sub: a running sum per channel, mod 256
+            cur = np.cumsum(line.reshape(width, channels), axis=0).reshape(-1) & 255
+        elif kind == 2:   # Up
+            cur = (line + prev) & 255
+        elif kind in (3, 4):
+            cur = np.asarray(_unfilter_row(kind, line.tolist(), prev.tolist(), channels),
+                             dtype=np.int64)
+        else:
+            raise EmitError(f"{path}: bad PNG filter type {kind}")
+        out[y] = cur
+        prev = cur
+    img = out.reshape(height, width, channels)
+    if channels in (1, 2):
+        return np.repeat(img[:, :, :1], 3, axis=2)
+    return np.ascontiguousarray(img[:, :, :3])
+
+
+def resize_nearest(frame: np.ndarray, size: Sequence[int]) -> np.ndarray:
+    """Nearest-neighbour resize of (H, W, C) to ``size`` = (width, height)."""
+    width, height = int(size[0]), int(size[1])
+    h, w = frame.shape[:2]
+    if (w, h) == (width, height):
+        return frame
+    ys = (np.arange(height) * h // height).astype(int)
+    xs = (np.arange(width) * w // width).astype(int)
+    return frame[ys][:, xs]
+
+
+def mock_load_frame(path: str, size: Sequence[int]) -> np.ndarray:
+    return resize_nearest(png_decode(path), size)
+
+
+def build_video_request(system_prompt: str, segments: Sequence[str], clips: Sequence[dict],
+                        frame_size: Sequence[int] | None, load_frame, *,
+                        video_token: str = VIDEO_TOKEN, image_token: str = IMAGE_TOKEN) -> tuple:
+    """(messages, videos) for a video-native chat model. Pure: no model, no torch.
+
+    ``messages``: a system turn and one user turn whose content alternates
+    text and video items (segment 0, video 1, segment 1, ..., video n,
+    segment n), so each video directly follows the text ending with its label.
+    ``videos``: one uint8 array (T, H, W, 3) per clip, in the same order, every
+    frame loaded with ``load_frame(path, (width, height))``. No clips (text
+    mode) gives a single text item and no videos.
+    """
+    if len(segments) != len(clips) + 1:
+        raise EmitError(f"{len(segments)} text segments for {len(clips)} videos "
+                        "(need one more segment than videos)")
+    for seg in segments:
+        for token in (video_token, image_token):
+            if token and token in seg:
+                raise EmitError(f"the prompt text contains the literal token {token!r}")
+    for k, clip in enumerate(clips):
+        if not segments[k].endswith(clip["label"] + "\n"):
+            raise EmitError(f"video {k + 1} would not follow its label {clip['label'].strip()!r}")
+    content = []
+    for k, seg in enumerate(segments):
+        if seg:
+            content.append({"type": "text", "text": seg})
+        if k < len(clips):
+            content.append({"type": "video"})
+    messages = [{"role": "system", "content": [{"type": "text", "text": system_prompt}]},
+                {"role": "user", "content": content}]
+    videos = []
+    if clips:
+        if frame_size is None:
+            raise EmitError("videos need a frame size")
+        width, height = int(frame_size[0]), int(frame_size[1])
+        for clip in clips:
+            frames = [np.asarray(load_frame(path, (width, height))) for path in clip["paths"]]
+            bad = [(f.shape, str(f.dtype)) for f in frames
+                   if f.shape != (height, width, 3) or f.dtype != np.uint8]
+            if not frames or bad:
+                raise EmitError(f"video {clip['video_index']}: frames must be uint8 "
+                                f"({height}, {width}, 3), got {bad[:2] or 'no frames'}")
+            videos.append(np.stack(frames))
+    return messages, videos
+
+
+def render_video_chat(messages: Sequence[dict], video_token: str = VIDEO_TOKEN,
+                      image_token: str = IMAGE_TOKEN) -> str:
+    """What VIDEO_CHAT_TEMPLATE renders, in plain python (the expected prompt)."""
+    out = []
+    for message in messages:
+        role = message["role"]
+        if role == "system":
+            out.append("<<SYS>>\n" + message["content"][0]["text"] + "\n<</SYS>>\n\n")
+        elif role == "user":
+            out.append("[INST] ")
+            for item in message["content"]:
+                kind = item["type"]
+                if kind == "text":
+                    out.append(item["text"])
+                elif kind == "video":
+                    out.append(video_token)
+                elif kind == "image":
+                    out.append(image_token)
+                else:
+                    raise EmitError(f"unknown content type {kind!r}")
+            out.append(" [/INST]")
+        elif role == "assistant":
+            out.append(" " + message["content"][0]["text"] + "</s> ")
+        else:
+            raise EmitError(f"unsupported role {role!r}")
+    return "".join(out)
+
+
+def check_video_prompt(prompt: str, labels: Sequence[str], video_token: str = VIDEO_TOKEN,
+                       image_token: str | None = IMAGE_TOKEN) -> None:
+    """Raise unless ``prompt`` has one video token per label, each right after its label line, and no image token."""
+    parts = prompt.split(video_token)
+    if len(parts) != len(labels) + 1:
+        raise EmitError(f"the rendered prompt has {len(parts) - 1} {video_token} tokens "
+                        f"for {len(labels)} videos")
+    if image_token and image_token in prompt:
+        raise EmitError(f"the rendered prompt contains {image_token}")
+    for k, label in enumerate(labels):
+        if not parts[k].endswith(label + "\n"):
+            raise EmitError(f"video {k + 1} is not right after its label {label.strip()!r}")
+
+
+def video_token_runs(ids: Sequence[int], video_token_id: int) -> list:
+    """Lengths of the contiguous runs of ``video_token_id`` in a token id sequence."""
+    runs, n = [], 0
+    for t in ids:
+        if t == video_token_id:
+            n += 1
+        elif n:
+            runs.append(n)
+            n = 0
+    if n:
+        runs.append(n)
+    return runs
+
+
+def check_video_token_runs(runs: Sequence[int], frames_per_clip: Sequence[int]) -> int | None:
+    """Tokens per frame; raises unless there is one run per clip, proportional to its frames.
+
+    Catches a template or processor that dropped, merged or reordered videos,
+    and processors that expand every video with the first clip's length.
+    """
+    if len(runs) != len(frames_per_clip):
+        raise EmitError(f"the tokenized prompt has {len(runs)} runs of video tokens for "
+                        f"{len(frames_per_clip)} videos (runs {list(runs)})")
+    if not runs:
+        return None
+    if any(t < 1 or r % t for r, t in zip(runs, frames_per_clip)):
+        raise EmitError(f"video token runs {list(runs)} are not multiples of the frame counts "
+                        f"{list(frames_per_clip)}")
+    per_frame = {r // t for r, t in zip(runs, frames_per_clip)}
+    if len(per_frame) != 1:
+        raise EmitError(f"video token runs {list(runs)} give different tokens per frame for "
+                        f"frame counts {list(frames_per_clip)}")
+    return per_frame.pop()
 
 
 # --------------------------------------------------------------------------- #
@@ -1042,20 +1419,312 @@ def _sampling_env(temperature: float, top_p: float, seed: int):
                 os.environ[k] = v
 
 
+def sampling_from_env(environ=None) -> tuple:
+    """(generate kwargs, seed) with HFObserver's semantics.
+
+    VLM_OBSERVER_TEMPERATURE (default 0) > 0 samples with that temperature and
+    VLM_OBSERVER_TOP_P, seeded from VLM_OBSERVER_SEED when it parses as an
+    int; 0 is greedy decoding and seeds nothing.
+    """
+    env = os.environ if environ is None else environ
+    temperature = float(env.get("VLM_OBSERVER_TEMPERATURE", "0") or 0)
+    top_p = float(env.get("VLM_OBSERVER_TOP_P", "1.0") or 1.0)
+    if temperature <= 0:
+        return {"do_sample": False}, None
+    try:
+        seed = int(env.get("VLM_OBSERVER_SEED"))
+    except (TypeError, ValueError):
+        seed = None
+    return {"do_sample": True, "temperature": temperature, "top_p": top_p}, seed
+
+
+def _transformers_version(module) -> tuple:
+    parts = re.findall(r"\d+", getattr(module, "__version__", "0"))[:2]
+    return tuple(int(p) for p in parts) + (0,) * (2 - len(parts))
+
+
+class HFVideoObserver:
+    """A video-native transformers model (LLaVA-NeXT-Video) fed one video per clip.
+
+    Loads AutoProcessor and the class config.architectures names (default
+    LlavaNextVideoForConditionalGeneration), with device_map="auto". Every
+    call renders the chat with VIDEO_CHAT_TEMPLATE through the processor,
+    checks the prompt (one <video> per clip, each right after its label), runs
+    ``processor(text=[prompt], videos=[(T, H, W, 3) uint8 per clip],
+    return_tensors="pt")``, checks that pixel_values_videos holds every frame
+    of every clip and that the tokens hold one run of video tokens per clip,
+    proportional to its frames, and generates with
+    HFObserver's sampling env vars. Anything unexpected raises; there is no
+    fallback to images or text.
+    """
+
+    def __init__(self, model_id: str, revision: str, dtype: str = "bfloat16",
+                 max_new_tokens: int = 2048):
+        import torch
+        import transformers
+        from transformers import AutoConfig, AutoProcessor
+
+        self.torch = torch
+        self.max_new_tokens = max_new_tokens
+        config = AutoConfig.from_pretrained(model_id, revision=revision)
+        archs = list(getattr(config, "architectures", None) or [])
+        class_name = next((a for a in archs if "Video" in a), archs[0] if archs else
+                          DEFAULT_VIDEO_MODEL_CLASS)
+        model_cls = getattr(transformers, class_name, None)
+        if model_cls is None:
+            raise RuntimeError(f"transformers {transformers.__version__} has no {class_name} "
+                               f"(config.architectures of {model_id}: {archs})")
+        self.processor = AutoProcessor.from_pretrained(model_id, revision=revision)
+        proc_name = type(self.processor).__name__
+        self.tokenizer = getattr(self.processor, "tokenizer", None)
+        self.video_token = getattr(self.processor, "video_token", None)
+        if (self.tokenizer is None or not self.video_token
+                or getattr(self.processor, "video_processor", None) is None):
+            raise RuntimeError(f"{proc_name} of {model_id} has no tokenizer / video_token / "
+                               "video_processor: not a video processor; use --input-format images")
+        if self.video_token != VIDEO_TOKEN:
+            raise RuntimeError(f"{model_id} uses video token {self.video_token!r}; "
+                               f"VIDEO_CHAT_TEMPLATE is written for {VIDEO_TOKEN!r}")
+        self.video_token_id = self.tokenizer.convert_tokens_to_ids(self.video_token)
+        config_id = getattr(config, "video_token_index", getattr(config, "video_token_id", None))
+        if (self.video_token_id is None or self.video_token_id == self.tokenizer.unk_token_id
+                or (config_id is not None and config_id != self.video_token_id)):
+            raise RuntimeError(f"video token {self.video_token!r} has id {self.video_token_id} in "
+                               f"the tokenizer but {config_id} in the config of {model_id}")
+        self.image_token = getattr(self.processor, "image_token", None) or IMAGE_TOKEN
+        self.image_token_id = self.tokenizer.convert_tokens_to_ids(self.image_token)
+        if self.image_token_id == self.tokenizer.unk_token_id:
+            self.image_token_id = None   # no image token: nothing to check for
+        shipped_renders_video = self._check_chat_template(model_id)
+
+        torch_dtype = {"bfloat16": torch.bfloat16, "float16": torch.float16,
+                       "float32": torch.float32}[dtype]
+        # `dtype` replaced `torch_dtype` in transformers 4.56 (still accepted, deprecated).
+        dtype_kw = "dtype" if _transformers_version(transformers) >= (4, 56) else "torch_dtype"
+        self.model = model_cls.from_pretrained(model_id, revision=revision, device_map="auto",
+                                               **{dtype_kw: torch_dtype})
+        self.model.eval()
+        text_config = getattr(self.model.config, "text_config", self.model.config)
+        self.max_positions = getattr(text_config, "max_position_embeddings", None)
+        self.last_request_info = None
+        self.info = {
+            "observer": "aux_library.HFVideoObserver",
+            "model_class": class_name, "processor_class": proc_name,
+            "transformers_version": transformers.__version__,
+            "torch_version": getattr(torch, "__version__", None), "dtype": dtype,
+            "video_token": self.video_token, "video_token_id": self.video_token_id,
+            "chat_template": "aux_library.VIDEO_CHAT_TEMPLATE",
+            "shipped_chat_template_renders_video": shipped_renders_video,
+            "max_position_embeddings": self.max_positions,
+        }
+        print(f"[aux_library] video observer: {class_name} + {proc_name}, transformers "
+              f"{transformers.__version__}, video token {self.video_token!r} "
+              f"(id {self.video_token_id})", flush=True)
+
+    def _render(self, messages: list, chat_template: str | None) -> str:
+        kwargs = {"add_generation_prompt": True, "tokenize": False}
+        if chat_template is not None:
+            kwargs["chat_template"] = chat_template
+        prompt = self.processor.apply_chat_template(copy.deepcopy(messages), **kwargs)
+        if not isinstance(prompt, str):
+            raise RuntimeError(f"apply_chat_template(tokenize=False) returned {type(prompt).__name__}, "
+                               "not a string")
+        return prompt
+
+    def _check_chat_template(self, model_id: str) -> bool:
+        """VIDEO_CHAT_TEMPLATE must frame text exactly like the checkpoint's own template.
+
+        Returns whether the checkpoint's own template renders a video item in
+        place (informational; LLaVA-NeXT-Video-7B-32K-hf's drops it).
+        """
+        probe = [{"role": "system", "content": [{"type": "text", "text": "SYSTEM PROBE"}]},
+                 {"role": "user", "content": [{"type": "text", "text": "USER PROBE"}]}]
+        try:
+            shipped = self._render(probe, None)
+        except Exception as exc:  # pylint: disable=broad-except
+            raise RuntimeError(f"the chat template of {model_id} fails on a text-only system+user "
+                               f"conversation ({type(exc).__name__}: {exc}); cannot check that "
+                               "VIDEO_CHAT_TEMPLATE matches its format") from exc
+        ours = self._render(probe, VIDEO_CHAT_TEMPLATE)
+        if shipped != ours or ours != render_video_chat(probe):
+            raise RuntimeError(f"{model_id} frames a conversation as {shipped!r}, but "
+                               f"VIDEO_CHAT_TEMPLATE renders {ours!r}: it is written for the "
+                               "LLaVA-NeXT-Video-7B-32K (Mistral [INST]) format; add a template "
+                               "for this model")
+        video_probe = [{"role": "user", "content": [{"type": "text", "text": "BEFORE"},
+                                                    {"type": "video"},
+                                                    {"type": "text", "text": "AFTER"}]}]
+        try:
+            rendered = self._render(video_probe, None)
+            in_place = (rendered.count(self.video_token) == 1
+                        and rendered.index("BEFORE") < rendered.index(self.video_token)
+                        < rendered.index("AFTER"))
+        except Exception:  # pylint: disable=broad-except
+            in_place = False
+        if not in_place:
+            print(f"[aux_library] the chat template shipped with {model_id} does not render a "
+                  "video item in place; using VIDEO_CHAT_TEMPLATE (same format, items in order)",
+                  flush=True)
+        return in_place
+
+    @staticmethod
+    def load_frame(path: str, size: Sequence[int]) -> np.ndarray:
+        from PIL import Image
+        with Image.open(path) as image:
+            rgb = image.convert("RGB")
+            if rgb.size != tuple(size):
+                rgb = rgb.resize(tuple(int(s) for s in size), Image.BICUBIC)
+            return np.asarray(rgb, dtype=np.uint8)
+
+    def observe(self, system_prompt: str, segments: Sequence[str], clips: Sequence[dict],
+                frame_size: Sequence[int] | None) -> str:
+        self.last_request_info = None
+        messages, videos = build_video_request(system_prompt, segments, clips, frame_size,
+                                               self.load_frame, video_token=self.video_token,
+                                               image_token=self.image_token)
+        prompt = self._render(messages, VIDEO_CHAT_TEMPLATE)
+        expected = render_video_chat(messages, self.video_token, self.image_token)
+        if prompt != expected:
+            raise RuntimeError("apply_chat_template rendered VIDEO_CHAT_TEMPLATE differently from "
+                               "render_video_chat(); refusing to guess where the videos are")
+        check_video_prompt(prompt, [c["label"] for c in clips], self.video_token, self.image_token)
+        kwargs = {"text": [prompt], "return_tensors": "pt"}
+        if videos:
+            kwargs["videos"] = videos
+        inputs = self.processor(**kwargs)
+        if videos and "pixel_values_videos" not in inputs:
+            raise RuntimeError(f"the processor returned no pixel_values_videos (keys {sorted(inputs)})")
+        if not videos and "pixel_values_videos" in inputs:
+            raise RuntimeError("the processor returned pixel_values_videos for a request without videos")
+        frames_per_clip = [int(v.shape[0]) for v in videos]
+        pixel_shape = None
+        if videos:
+            # (videos, frames, C, H, W): every frame we sent, none sampled away. The
+            # token-run check below cannot see this (fewer frames, proportionally fewer tokens).
+            pixel_shape = [int(s) for s in inputs["pixel_values_videos"].shape]
+            if (len(pixel_shape) != 5 or pixel_shape[0] != len(videos)
+                    or any(n != pixel_shape[1] for n in frames_per_clip)):
+                raise RuntimeError(f"the processor turned {len(videos)} clips of {frames_per_clip} "
+                                   f"frames into pixel_values_videos of shape {pixel_shape}: "
+                                   "frames were dropped, sampled or merged")
+        ids = [int(t) for t in inputs["input_ids"][0].tolist()]
+        bos = self.tokenizer.bos_token_id
+        if bos is not None and (not ids or ids[0] != bos or (len(ids) > 1 and ids[1] == bos)):
+            raise RuntimeError(f"expected exactly one BOS ({bos}) at the start of the prompt, "
+                               f"got {ids[:3]}")
+        if self.image_token_id is not None and self.image_token_id in ids:
+            raise RuntimeError("the tokenized prompt contains image tokens")
+        runs = video_token_runs(ids, self.video_token_id)
+        per_frame = check_video_token_runs(runs, frames_per_clip)
+        if self.max_positions and len(ids) + self.max_new_tokens > self.max_positions:
+            raise RuntimeError(f"prompt of {len(ids)} tokens + max_new_tokens {self.max_new_tokens} "
+                               f"exceeds the {self.max_positions}-token context")
+        gen_kwargs, seed = sampling_from_env()
+        if seed is not None:
+            self.torch.manual_seed(seed)
+            if self.torch.cuda.is_available():
+                self.torch.cuda.manual_seed_all(seed)
+        pad = self.tokenizer.pad_token_id
+        gen_kwargs.update(max_new_tokens=self.max_new_tokens,
+                          pad_token_id=pad if pad is not None else self.tokenizer.eos_token_id)
+        inputs = inputs.to(self.model.device)
+        with self.torch.inference_mode():
+            generated = self.model.generate(**inputs, **gen_kwargs)
+        new_tokens = generated[0][len(ids):]
+        self.last_request_info = {
+            "prompt_tokens": len(ids), "new_tokens": int(len(new_tokens)),
+            "frames_per_video": frames_per_clip, "video_tokens_per_video": runs,
+            "video_tokens_per_frame": per_frame, "pixel_values_videos_shape": pixel_shape,
+            "frame_size": [int(s) for s in frame_size] if videos else None,
+            "generate": {k: v for k, v in gen_kwargs.items() if k != "pad_token_id"},
+            "seed": seed,
+        }
+        return self.tokenizer.decode(new_tokens, skip_special_tokens=True)
+
+
 class HFBackend:
     name = "hf"
 
-    def __init__(self, model_id: str, revision: str, dtype: str, max_new_tokens: int):
+    def __init__(self, model_id: str, revision: str, dtype: str, max_new_tokens: int,
+                 input_format: str = "images"):
+        self.input_format = input_format
+        self.last_request_info = None
+        if input_format == "video":
+            print(f"[aux_library] loading {model_id}@{revision} ({dtype}) as a video model",
+                  flush=True)
+            self.observer = HFVideoObserver(model_id, revision, dtype=dtype,
+                                            max_new_tokens=max_new_tokens)
+            self.info = dict(self.observer.info)
+            return
         for path in (REPO_ROOT, os.path.join(REPO_ROOT, "src")):
             if path not in sys.path:
                 sys.path.insert(0, path)
         from behavior_observer import HFObserver  # torch/transformers: observer env only
         print(f"[aux_library] loading {model_id}@{revision} ({dtype})", flush=True)
         self.observer = HFObserver(model_id, revision, dtype=dtype, max_new_tokens=max_new_tokens)
+        self.info = {"observer": "behavior_observer.HFObserver"}
 
-    def generate(self, user_text: str, frames: Sequence[str], **_request) -> str:
+    def generate(self, user_text: str, frames: Sequence[str], *, video: dict | None = None,
+                 **_request) -> str:
+        if self.input_format == "video":
+            if video is None:
+                raise RuntimeError("video input format, but the request carries no video plan")
+            try:
+                return self.observer.observe(SYSTEM_PROMPT, video["segments"], video["clips"],
+                                             video["frame_size"])
+            finally:
+                self.last_request_info = self.observer.last_request_info
+        if video is not None:
+            raise RuntimeError("image input format, but the request carries a video plan")
         return self.observer.observe(SYSTEM_PROMPT, user_text, list(frames),
                                      "visual" if frames else "text")
+
+
+def model_architectures(model_id: str, revision: str) -> list | None:
+    """config.json "architectures" of a model; None when they cannot be read here.
+
+    A local directory is read directly; otherwise transformers.AutoConfig
+    (which honours HF_HOME / HF_HUB_OFFLINE). None only when transformers is
+    not installed (the mock and test envs); any other failure raises.
+    """
+    if os.path.isdir(model_id):
+        with open(os.path.join(model_id, "config.json"), encoding="utf-8") as fh:
+            return list(json.load(fh).get("architectures") or [])
+    try:
+        from transformers import AutoConfig
+    except ImportError:
+        return None
+    config = AutoConfig.from_pretrained(model_id, revision=revision)
+    return list(getattr(config, "architectures", None) or [])
+
+
+def resolve_input_format(requested: str, model_id: str, backend: str, revision: str = "main",
+                         get_architectures=None) -> tuple:
+    """(input format, reason) for --input-format.
+
+    auto: video when the model id contains "video" (any case) or, for the hf
+    backend, a config architectures name contains "Video"; images otherwise.
+    """
+    if requested in INPUT_FORMATS:
+        return requested, "requested"
+    if requested != "auto":
+        raise EmitError(f"--input-format must be auto, images or video, got {requested!r}")
+    if "video" in model_id.lower():
+        return "video", "auto: the model id contains 'video'"
+    if backend != "hf":
+        return "images", "auto: the model id does not contain 'video'"
+    try:
+        archs = (get_architectures or model_architectures)(model_id, revision)
+    except Exception as exc:  # pylint: disable=broad-except
+        raise EmitError(f"--input-format auto could not read config.architectures of {model_id} "
+                        f"({type(exc).__name__}: {exc}); pass --input-format images or video") from exc
+    if archs is None:
+        return "images", ("auto: the model id does not contain 'video'; config architectures "
+                          "unreadable here (transformers not installed)")
+    video_archs = [a for a in archs if "Video" in a]
+    if video_archs:
+        return "video", f"auto: config architectures {video_archs}"
+    return "images", f"auto: config architectures {archs} name no video model"
 
 
 #: Mock components. Valid ones are picked in a rotation that depends on mode
@@ -1097,14 +1766,44 @@ _MOCK_PLAN = {  # mode -> (special components on attempt 1, on the repair attemp
 
 
 class MockBackend:
-    """Deterministic stand-in for tests and plumbing smoke runs (no GPU, no torch)."""
+    """Deterministic stand-in for tests and plumbing smoke runs (no GPU, no torch).
+
+    A video request goes through the same build_video_request /
+    render_video_chat / check_video_prompt as the real video observer, with
+    frames decoded by png_decode (cached per path and size).
+    """
 
     name = "mock"
 
+    def __init__(self):
+        self.info = {"observer": "mock"}
+        self.last_request_info = None
+        self._frames: dict = {}
+
+    def _load_frame(self, path: str, size: Sequence[int]) -> np.ndarray:
+        key = (path, tuple(int(s) for s in size))
+        if key not in self._frames:
+            self._frames[key] = mock_load_frame(path, size)
+        return self._frames[key]
+
     def generate(self, user_text: str, frames: Sequence[str], *, mode: str, seed: int,
-                 attempt: int, n_requested: int, exclude: Sequence[str]) -> str:
+                 attempt: int, n_requested: int, exclude: Sequence[str],
+                 video: dict | None = None) -> str:
         specials = _MOCK_PLAN[mode][0 if attempt == 1 else 1]
-        evidence = "telemetry: top vs bottom parents" if mode == "text" else f"images 1-{len(frames)}"
+        if video is not None:
+            if "".join(video["segments"]) != user_text:
+                raise RuntimeError("video segments do not join to the request text")
+            messages, clips = build_video_request(SYSTEM_PROMPT, video["segments"], video["clips"],
+                                                  video["frame_size"], self._load_frame)
+            check_video_prompt(render_video_chat(messages), [c["label"] for c in video["clips"]])
+            self.last_request_info = {"n_videos": len(clips),
+                                      "video_shapes": [list(c.shape) for c in clips]}
+        if mode == "text":
+            evidence = "telemetry: top vs bottom parents"
+        elif video is not None:
+            evidence = f"videos 1-{len(video['clips'])}"
+        else:
+            evidence = f"images 1-{len(frames)}"
         comps = [{"name": _MOCK_SPECIAL[k][0], "description": _MOCK_SPECIAL[k][1],
                   "evidence": evidence, "code": _MOCK_SPECIAL[k][2]} for k in specials]
         offset = (3 * seed + MODES.index(mode) + 5 * attempt) % len(_MOCK_VALID)
@@ -1123,11 +1822,23 @@ class MockBackend:
 # --------------------------------------------------------------------------- #
 def emit_sample(ev: Evidence, backend, *, mode: str, sample: int, seed: int,
                 n_components: int, temperature: float, top_p: float, model_id: str,
-                out_dir: str) -> dict:
-    """One library for (mode, sample). Never raises on a model failure."""
+                out_dir: str, input_format: str = "images",
+                frame_size: Sequence[int] | None = None) -> dict:
+    """One library for (mode, sample). Never raises on a model failure.
+
+    Video format: the frames are planned exactly as for images (plan_images:
+    same slots, same permutation, same image_order) and cut into one clip per
+    parent; the backend gets ``video={"segments", "clips", "frame_size"}``.
+    """
     started = time.time()
     frames, image_order = plan_images(mode, ev.parents, seed, out_dir)
-    user_text = build_prompt(ev, mode, n_components)
+    segments = build_prompt_segments(ev, mode, n_components, input_format)
+    user_text = "".join(segments)
+    clips: list = []
+    if input_format == "video" and frames:
+        clips = plan_clips(ev.parents, frames, render_video_labels(ev.parents))
+        if frame_size is None:
+            frame_size = video_frame_size(ev.parents)
     accepted: list = []
     rejected: list = []
     norms: dict = {}
@@ -1137,15 +1848,23 @@ def emit_sample(ev: Evidence, backend, *, mode: str, sample: int, seed: int,
     text = user_text
     for attempt in (1, 2):
         n_requested = n_components - len(accepted)
+        request = {"mode": mode, "seed": seed, "attempt": attempt, "n_requested": n_requested,
+                   "exclude": [c["name"] for c in accepted]}
+        if input_format == "video":
+            # The repair request follows the last segment, after every video.
+            request["video"] = {"segments": segments[:-1] + [segments[-1] + (repair_text or "")],
+                                "clips": clips,
+                                "frame_size": tuple(frame_size) if clips else None}
+        if hasattr(backend, "last_request_info"):
+            backend.last_request_info = None
         try:
             with _sampling_env(temperature, top_p, seed):
-                raw = backend.generate(text, frames, mode=mode, seed=seed, attempt=attempt,
-                                       n_requested=n_requested,
-                                       exclude=[c["name"] for c in accepted])
+                raw = backend.generate(text, frames, **request)
         except Exception as exc:  # pylint: disable=broad-except
             error = f"backend failed on attempt {attempt}: {type(exc).__name__}: {exc}"
             print(f"[aux_library] {mode} s{sample}: {error}\n{traceback.format_exc()}", flush=True)
             break
+        request_info = getattr(backend, "last_request_info", None)
         raw = raw if isinstance(raw, str) else str(raw)
         raw_responses.append(raw[:RAW_RESPONSE_CHARS])
         n_before, r_before = len(accepted), len(rejected)
@@ -1159,6 +1878,8 @@ def emit_sample(ev: Evidence, backend, *, mode: str, sample: int, seed: int,
         attempt_log.append({"attempt": attempt, "requested": n_requested, "returned": len(items),
                             "accepted": len(accepted) - n_before,
                             "rejected": len(rejected) - r_before, "parse_error": parse_error})
+        if request_info is not None:
+            attempt_log[-1]["request"] = request_info
         if len(accepted) >= n_components or attempt == 2:
             break
         problem = (f"It could not be parsed as the requested JSON object: {parse_error}"
@@ -1186,8 +1907,19 @@ def emit_sample(ev: Evidence, backend, *, mode: str, sample: int, seed: int,
         "env": ev.env_id,
         "prompt_revision": PROMPT_REVISION,
         "prompt_hash": prompt_hash(user_text),
+        "input_format": input_format,
         "n_images": len(frames),
         "image_order": image_order,
+        "n_videos": len(clips),
+        # Per video: the parent its label names and the image_order entries
+        # (1-based image_index) of its frames, which say what was really shown.
+        "videos": [{"video_index": c["video_index"], "parent": c["parent"], "role": c["role"],
+                    "label": c["label"].strip(), "n_frames": len(c["paths"]),
+                    "image_indices": c["image_indices"]} for c in clips],
+        # Character offsets in "prompt" where the videos sit, in order.
+        "video_offsets": ([sum(len(s) for s in segments[:k + 1]) for k in range(len(clips))]
+                          if clips else None),
+        "video_frame_size": [int(s) for s in frame_size] if clips else None,
         "shuffle_seed": seed if mode == "shuffled" else None,
         "parents": parents,
         "validation_states": {"source": ev.states.source, "synthetic": ev.states.synthetic,
@@ -1275,6 +2007,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-new-tokens", type=int, default=2048)
     p.add_argument("--fitness-map", default=None,
                    help='JSON file {"gene_id": fitness}; labels then show eval returns')
+    p.add_argument("--input-format", default="auto", choices=("auto",) + INPUT_FORMATS,
+                   help="images: one image per frame (Gemma-3); video: one video per parent for "
+                        "a video-native model (LLaVA-NeXT-Video); auto: video when the model id "
+                        "contains 'video' or (hf) its config architectures name a Video model")
     return p
 
 
@@ -1301,7 +2037,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not os.path.isdir(args.capture_root):
         parser.error(f"--capture-root {args.capture_root} is not a directory")
 
+    if args.max_new_tokens < 1:
+        parser.error("--max-new-tokens must be >= 1")
+
     try:
+        input_format, input_format_reason = resolve_input_format(
+            args.input_format, args.model_id, args.backend, args.model_revision)
+        print(f"[aux_library] input format: {input_format} ({input_format_reason})", flush=True)
         spec = ENV_SPECS[args.env_id]
         fitness_map = None
         if args.fitness_map:
@@ -1321,9 +2063,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                       hand_norms=hand_library_norms(),
                       legacy_norms=_norm_index(LEGACY_EXAMPLE_CODES))
         os.makedirs(args.out_dir, exist_ok=True)
+        frame_size = None
+        if input_format == "video" and any(m in IMAGE_MODES for m in modes):
+            frame_size = video_frame_size(parents)
+            counts = {p.pid: len(p.frames) for p in parents}
+            if args.backend == "hf" and len(set(counts.values())) > 1:
+                # transformers' video processors stack the clips into one tensor
+                raise EmitError(f"the video format needs the same number of frames for every "
+                                f"parent, got {counts}")
         for mode in modes:  # fail on template/frame problems before loading a model
-            build_prompt(ev, mode, args.n_components)
-            plan_images(mode, parents, args.seed_base, args.out_dir)
+            segments = build_prompt_segments(ev, mode, args.n_components, input_format)
+            frames, _ = plan_images(mode, parents, args.seed_base, args.out_dir)
+            if input_format == "video" and frames:
+                clips = plan_clips(parents, frames, render_video_labels(parents))
+                build_video_request(SYSTEM_PROMPT, segments, clips, frame_size,
+                                    lambda path, size: np.zeros((size[1], size[0], 3), np.uint8))
     except (EmitError, OSError, ValueError) as exc:  # ValueError covers bad JSON / npz
         print(f"[aux_library] ERROR: {exc}", file=sys.stderr, flush=True)
         return 2
@@ -1333,7 +2087,8 @@ def main(argv: Sequence[str] | None = None) -> int:
               "are weaker than intended", flush=True)
 
     backend = (MockBackend() if args.backend == "mock" else
-               HFBackend(args.model_id, args.model_revision, args.dtype, args.max_new_tokens))
+               HFBackend(args.model_id, args.model_revision, args.dtype, args.max_new_tokens,
+                         input_format=input_format))
 
     records = []
     for mode in modes:
@@ -1341,7 +2096,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             seed = args.seed_base + k
             record = emit_sample(ev, backend, mode=mode, sample=k, seed=seed,
                                  n_components=args.n_components, temperature=args.temperature,
-                                 top_p=args.top_p, model_id=args.model_id, out_dir=args.out_dir)
+                                 top_p=args.top_p, model_id=args.model_id, out_dir=args.out_dir,
+                                 input_format=input_format, frame_size=frame_size)
             fname = f"library_{mode}_s{k}.json"
             _write_json(os.path.join(args.out_dir, fname), record)
             records.append((fname, record))
@@ -1362,6 +2118,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "model_revision": args.model_revision, "modes": modes, "samples": args.samples,
         "seed_base": args.seed_base, "temperature": args.temperature, "top_p": args.top_p,
         "n_components": args.n_components, "max_frames_per_parent": args.max_frames_per_parent,
+        "max_new_tokens": args.max_new_tokens,
+        "input_format": input_format, "input_format_requested": args.input_format,
+        "input_format_reason": input_format_reason,
+        "video_frame_size": list(frame_size) if frame_size else None,
+        "video_chat_template": VIDEO_CHAT_TEMPLATE if input_format == "video" else None,
+        "backend_info": getattr(backend, "info", None),
         "prompt_revision": PROMPT_REVISION,
         "parents": {p.pid: {"gene_id": p.gene_id, "role": p.role, "fitness": p.fitness,
                             "capture_return": p.capture_return} for p in parents},

@@ -102,6 +102,50 @@ it loads as a PBRS library with the training env's own loader
 flagged pick is reported as such. Exit code 2 (and a failed emit job) when a
 mode has no usable library.
 
+### Stage 1 with a video-native model
+
+Gemma-3 is an image model: the 16 frames per parent reach it as separate images
+with no temporal encoding, so it cannot perceive motion, and its visual, blank
+and shuffled libraries came out alike. The same ablation with a model that
+encodes frame order (`llava-hf/LLaVA-NeXT-Video-7B-32K-hf`) writes to its own
+directory and leaves the Gemma libraries alone:
+
+```bash
+# the job loads offline: put a full snapshot of the model into $MULTIAUX_HF_HOME first
+MODEL_ID=llava-hf/LLaVA-NeXT-Video-7B-32K-hf OUT_NAME=libraries_video \
+    sbatch --export=ALL --output="$MULTIAUX_ROOT/logs/%x-%j.out" scripts/multiaux/emit.sbatch
+```
+
+- `INPUT_FORMAT=auto` (default) picks `video` from the model id (or a config
+  architecture named `*Video*`); `images` / `video` force it. Every library and
+  `summary.json` record `input_format`.
+- Video format: one video per parent, placed right after its label
+  (`Video 1: parent P1 (top group, eval return ...), 16 frames, env steps 400-520
+  every 8 steps`). visual = the parent's frames in order; blank = an all-black
+  clip of the same length and size; shuffled = the image path's permutation,
+  slot for slot, cut into per-parent clips under unchanged labels
+  (`image_order` records what each slot showed); text = no videos. visual,
+  blank and shuffled get byte-identical text. The text mode's prompt differs
+  from the image format's text mode only in the lines `VIDEOS` / `No videos are
+  available ...` (instead of `IMAGES` / `No images ...`). Image-format prompts
+  are unchanged.
+- The checkpoint's own chat template renders image items only (before all the
+  text) and drops video items, so the emitter renders the same `<<SYS>>` /
+  `[INST]` format with its own template (`VIDEO_CHAT_TEMPLATE` in
+  `src/aux_library.py`), items in order. It refuses to run when the checkpoint
+  frames a text-only chat differently, and fails a request unless the prompt has
+  one `<video>` per parent right after its label and the tokens hold one run of
+  video tokens per clip (144 per frame). `attempt_log[].request` in each
+  library records the token counts; `summary.json` `backend_info` the
+  transformers version and classes. A visual-mode prompt is about 12k tokens of
+  the 32k context.
+- Every parent needs the same number of frames (the processors stack the
+  clips); the run stops before loading the model otherwise.
+- The report is `stage1/libraries_video/report.md`; the Stage 2 launchers keep
+  reading `stage1/libraries`. Without `OUT_NAME` the job refuses to write into
+  the Gemma directory, and `EMIT_EXISTING=keep` never writes a second model's
+  libraries into a directory whose `emit.env` names another `MODEL_ID`.
+
 ## Stage 2: training screen
 
 Every run: XQC paper defaults on Walker2d-v5, `NUM_SEEDS=10` seeds trained
