@@ -234,14 +234,11 @@ def evaluate_components(fns: Sequence[Callable], obs, action, info, *,
     Finite values are clipped into [-clip, clip].
     """
     out = np.full(len(fns), np.nan)
-    use_alarm = timeout_sec and timeout_sec > 0
-    if use_alarm:
-        old = signal.signal(signal.SIGALRM, _on_alarm)
-        signal.setitimer(signal.ITIMER_REAL, max(timeout_sec, 1e-4))
     # Each component gets its own copies: the learner receives the very same
     # obs/info objects, so a component must not be able to alter them.
     obs_arr = np.asarray(obs) if obs is not None else None
-    try:
+
+    def run_all():
         for i, fn in enumerate(fns):
             try:
                 v = float(fn(None if obs_arr is None else obs_arr.copy(),
@@ -253,16 +250,38 @@ def evaluate_components(fns: Sequence[Callable], obs, action, info, *,
                 continue
             if math.isfinite(v):
                 out[i] = min(max(v, -clip), clip)
+
+    if not (timeout_sec and timeout_sec > 0):
+        run_all()
+        return out
+    old = signal.signal(signal.SIGALRM, _on_alarm)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, max(timeout_sec, 1e-4))
+        run_all()
     except _Timeout:
         pass  # components not reached stay NaN
     finally:
-        if use_alarm:
+        _disarm_alarm(old)
+    return out
+
+
+def _disarm_alarm(old_handler) -> None:
+    """Cancel the timer and restore the handler without letting a late alarm escape.
+
+    An alarm that fired just before the cancel is delivered at the next Python
+    bytecode, possibly inside this function. Ignoring SIGALRM first means a
+    pending delivery runs no handler; the retry covers an alarm landing during
+    the first call itself. A _Timeout escaping here would kill the training
+    process for all vmapped seeds.
+    """
+    for _ in range(3):
+        try:
+            signal.signal(signal.SIGALRM, signal.SIG_IGN)
             signal.setitimer(signal.ITIMER_REAL, 0)
-            try:
-                signal.signal(signal.SIGALRM, signal.SIG_IGN)
-                signal.signal(signal.SIGALRM, old)
-            except _Timeout:
-                pass
+            signal.signal(signal.SIGALRM, old_handler)
+            return
+        except _Timeout:
+            continue
     return out
 
 
@@ -320,29 +339,53 @@ class MultiAuxRewardWrapper(gym.Wrapper):
         self.phi_sq_sum += np.where(ok, phi * phi, 0.0)
         return phi
 
+    def _potential(self, obs, info) -> np.ndarray:
+        """Phi(s) for PBRS: a component that fails at s counts as Phi = 0.
+
+        Mapping failures to the same constant as Phi(terminal) keeps the shaping
+        a potential difference (gamma * Phi(s') - Phi(s) telescopes), so policy
+        invariance survives an intermittently failing component.
+        """
+        zero_action = np.zeros(self.action_space.shape, dtype=np.float32)
+        phi = self._phi(obs, zero_action, info)
+        return np.where(np.isfinite(phi), phi, 0.0)
+
     def reset(self, **kwargs):
         obs, info = self.env.reset(**kwargs)
-        if self.mode == "pbrs":
-            zero_action = np.zeros(self.action_space.shape, dtype=np.float32)
-            self._prev_phi = self._phi(obs, zero_action, info)
-        else:
-            self._prev_phi = None
+        self._prev_phi = self._potential(obs, info) if self.mode == "pbrs" else None
         self.episodes += 1
         return obs, info
 
+    def resync(self, obs, info=None) -> None:
+        """Recompute Phi of the current state, e.g. after a checkpoint restore.
+
+        train_xqc.py resets every env before restoring the simulator state, so
+        the stored Phi(s) would otherwise belong to a discarded reset state.
+        ``info`` defaults to the x_position read from the simulator, the only
+        info key Walker2d/HalfCheetah report at reset.
+        """
+        if self.mode != "pbrs":
+            return
+        if info is None:
+            info = {}
+            try:
+                info["x_position"] = float(self.env.unwrapped.data.qpos[0])
+            except Exception:  # pylint: disable=broad-except
+                pass
+        self._prev_phi = self._potential(obs, info)
+
     def step(self, action):
         obs, reward, terminated, truncated, info = self.env.step(action)
-        phi = self._phi(obs, action, info)
         if self.mode == "pbrs":
-            prev = self._prev_phi if self._prev_phi is not None else np.full_like(phi, np.nan)
+            phi = self._phi(obs, action, info)
+            phi_next = np.where(np.isfinite(phi), phi, 0.0)
+            prev = self._prev_phi if self._prev_phi is not None else np.zeros_like(phi_next)
             # Phi(terminal) = 0: falling ends the episode, so a potential that
             # pays for being upright cannot turn into a survival bonus.
-            nxt = np.zeros_like(phi) if terminated else phi
-            f = self.gamma * nxt - prev
-            # A component that failed on either end of the transition shapes nothing.
-            f = np.where(np.isfinite(f), f, 0.0)
-            self._prev_phi = phi
+            f = self.gamma * (np.zeros_like(phi_next) if terminated else phi_next) - prev
+            self._prev_phi = phi_next
         else:
+            phi = self._phi(obs, action, info)
             f = np.where(np.isfinite(phi), phi, 0.0)
         contrib = self.weights * f
         shaping = float(contrib.sum())

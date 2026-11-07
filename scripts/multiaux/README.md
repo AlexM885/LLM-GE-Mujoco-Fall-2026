@@ -17,7 +17,7 @@ below is decided before any Stage 2 result is seen; the scripts implement it.
 |---|---|---|---|
 | 1 | library emission ablation: 4 modes x `SAMPLES` libraries from the same parents | `launch_stage1.sh` -> `select_parents.py`, `capture.sbatch`, `emit.sbatch` (-> `analyze_libraries.py`) | `stage1/` |
 | 2a | shaping-scale sweep with the hand library, 1 outer seed | `launch_stage2a.sh` -> `train_arm.sbatch`; `analyze_screen.py` | `stage2a/` |
-| 2b | main screen: 8 arms x 2 outer seeds x 10 seeds | `launch_stage2b.sh TOTAL` -> `train_arm.sbatch`; `probe.sbatch`; `analyze_screen.py` | `stage2b/` |
+| 2b | main screen: 8 arms x 2 outer seeds x 10 seeds, plus `EXTRA_DRAWS` library replicates of visual and text on the first outer seed | `launch_stage2b.sh TOTAL` -> `train_arm.sbatch`; `probe.sbatch`; `analyze_screen.py` | `stage2b/` |
 | 3 | full LLM-GE loop with per-gene component weights (only if Stage 2b passes) | `launch_stage3.sh` -> `src/make_multiaux_seed.py`, `scripts/llmge_chain.sh` | `$MULTIAUX_REPO/<run>/`, `stage3/jobs.txt` |
 
 Layout: `MULTIAUX_ROOT=/storage/ice1/5/8/nsani3/multiaux` (overridable). Jobs run
@@ -32,14 +32,28 @@ and appends them to `$MULTIAUX_ROOT/<stage>/jobs.txt` (with the commit and setti
 git clone -b neel/multi-aux-reward <repo url> /storage/ice1/5/8/nsani3/multiaux/repo
 cd /storage/ice1/5/8/nsani3/multiaux/repo
 # The XQC venv (~/scratch/xqc-baseline/venv) already exists; the observer env
-# (src/observer_env) is built by uv inside the emit job.
+# (src/observer_env) is built by uv inside the emit job, from the XQC env's
+# existing uv cache (MULTIAUX_UV_CACHE_DIR, default
+# /storage/ice1/5/8/nsani3/xqc-baseline/cache/uv).
+# Gemma is read offline from MULTIAUX_HF_HOME (default
+# /storage/ice1/5/8/nsani3/hf_cache, which has google/gemma-3-27b-it).
 ```
 
 Launchers do not source `sota/XQC/pace/env.sh` in your shell (they use it in
 subshells): on the login node it exports `JAX_PLATFORMS=cpu`, which
-`sbatch --export=ALL` would otherwise carry into GPU jobs. `train_arm.sbatch`
-also unsets it on GPU nodes and its preflight fails when JAX does not see the
-allocated GPU.
+`sbatch --export=ALL` would otherwise carry into GPU jobs, and it points
+`HF_HOME` at an empty cache (the emit job ignores the shell's `HF_HOME` and
+uses `MULTIAUX_HF_HOME`).
+
+**GPU jobs run on NVIDIA nodes only.** JAX here is built for CUDA and silently
+runs on the CPU on an AMD node, and EGL rendering needs the NVIDIA driver, so
+`train_arm.sbatch` and `capture.sbatch` request `-C nvidia-gpu` (emit asks for
+H100/H200). `train_arm.sbatch` unsets a leaked `JAX_PLATFORMS` on a GPU
+allocation, and with `REQUIRE_GPU=auto` (default) its preflight requires a JAX
+GPU device whenever the Slurm allocation has a GPU (`SLURM_JOB_GPUS`,
+`SLURM_GPUS_ON_NODE` or `CUDA_VISIBLE_DEVICES` set) or `nvidia-smi` sees one;
+the job fails before training otherwise. A resubmitted job gets the original
+`REQUIRE_GPU` (auto stays auto) and resolves it on its own node.
 
 ## Stage 1: library emission ablation
 
@@ -55,23 +69,31 @@ scripts/multiaux/launch_stage1.sh              # SAMPLES=8 MODEL_ID=google/gemma
    collapsing at reset). Ties break by gene id. Writes `stage1/parents.{txt,json}`
    and `fitness_map.json`. A relaunch keeps an existing `parents.txt`
    (`RESELECT=1` picks again). Flags: `FLOOR`, `N_TOP`, `N_BOTTOM`, `RUNS_ROOT`.
-2. **Captures** (`capture.sbatch`, GPU node for EGL): seed 0 of each parent, 2
+2. **Captures** (`capture.sbatch`, NVIDIA GPU node for EGL): seed 0 of each parent, 2
    episode, a 16-frame clip from step 400 every 8 steps (about one gait cycle), legs recoloured.
    Finished captures (`manifest.json` + `states.npz`) are kept on relaunch. The
    job fails unless at least 2 top and 2 bottom captures succeed, so the emit job
-   (`--dependency=afterok`) never runs on a lopsided contrast.
+   (`--dependency=afterok`, `--kill-on-invalid-dep=yes`: cancelled, not left
+   pending, when the capture fails) never runs on a lopsided contrast. The
+   launcher refuses to start while an `ma-capture` or `ma-emit` job is queued or
+   running.
 3. **Emission** (`emit.sbatch`, one H100/H200 job): `src/aux_library.py` writes
    `stage1/libraries/library_<mode>_s<k>.json` for modes visual, blank, shuffled,
    text and k = 0..SAMPLES-1 (temperature 0.7, top-p 0.95, seed `k` in every
    mode, 5 components requested). It refuses to write into a directory that
-   already has libraries (move it aside, or `EMIT_EXISTING=keep`).
+   already has libraries (move it aside, or `EMIT_EXISTING=keep`). The model
+   loads offline (`HF_HUB_OFFLINE=1`) from `HF_HOME=$MULTIAUX_HF_HOME`; the
+   launcher (login node) and the job both fail at once when that cache has no
+   snapshot `config.json` of `MODEL_ID`.
 4. **Analysis** (`analyze_libraries.py`, run by the emit job; rerun by hand with
    `python scripts/multiaux/analyze_libraries.py --library-dir $MULTIAUX_ROOT/stage1/libraries`
    in the XQC venv): `report.md` / `report.json` with, per mode, usable rate,
    valid components per sample, rejection reasons, copy-flag rates
    (`matches_hand`, `matches_legacy_example`), the obs indices and info keys the
    components read, similarity to the hand library; between modes, obs-index
-   usage tests and code similarity; and the **picks**.
+   usage tests and code similarity; the **picks**; and per mode the ordered
+   **replicates** (the other usable samples by index, for Stage 2b's
+   `EXTRA_DRAWS`).
 
 **Pick rule (pre-registered).** Each mode contributes its sample 0 if usable,
 else its lowest-index usable sample. Usable = the emitter marked it usable *and*
@@ -96,13 +118,22 @@ numbers). The unit of analysis is that pair.
 **Jobs.** `train_arm.sbatch` checkpoints every 50,000 steps (replay buffer
 included), forwards Slurm's USR1 to `train_xqc.py` 300 s before the wall limit,
 and when the run is not DONE but its checkpoint advanced it resubmits itself
-(`RESUBMITS_LEFT`, default 3). No progress = stop and log, never a crash loop.
-Each run dir keeps `run.env` (arm settings + git commit; checked on every
-restart, so a resumed run can never change library, weights or budget),
-`library.json` (the frozen copy training reads), `history.log` and `jobs.txt`.
+(`RESUBMITS_LEFT`, default 3). The fallback `max_runtime_s` comes from squeue's
+time left, else scontrol's `EndTime`; when neither answers it is left out and
+USR1 alone stops the job. No progress = stop and log, never a crash loop.
+**`scancel` stops an arm**: the job forwards SIGTERM so training checkpoints,
+then logs `STOPPED: SIGTERM ... not resubmitting` and never resubmits (also on
+preemption or the hard wall limit); rerun the stage launcher to continue.
+Each run dir keeps `run.env` (arm settings + git commit), `library.json` (the
+frozen copy training reads), `history.log` and `jobs.txt`. The `run.env`
+settings (library sha, weights, mode, budget) are checked before anything
+else, by the launcher and again at job start, **DONE or not**: a DONE run
+trained with other settings is refused, never reused under the arm's name.
+Every restart trains from the frozen `library.json` (its sha must match
+`run.env`); a source `LIBRARY` that later moved or changed only gets a warning.
 Once DONE the stale periodic checkpoint is deleted (`actor.pkl` is the final
 policy; `KEEP_CHECKPOINTS_AFTER_DONE=1` keeps it). Relaunching a stage reuses
-DONE runs and leaves queued or running ones alone.
+DONE runs with matching settings and leaves queued or running ones alone.
 
 ### Stage 2a: shaping scale
 
@@ -134,9 +165,17 @@ python scripts/multiaux/analyze_screen.py --stage-root $MULTIAUX_ROOT/stage2b --
 | hand | `sota/XQC/aux_libraries/hand_walker2d.json` | `equal:TOTAL` |
 | visual, blank, shuffled, text | the Stage 1 picks (`stage1/libraries/report.json`) | `equal:TOTAL` |
 | velocity | `velocity_walker2d.json` (forward speed only) | `equal:TOTAL/5` |
-| dummy | `dummy_walker2d.json` (task-irrelevant, same range) | `equal:TOTAL/5` |
+| dummy | `dummy_walker2d.json` (task-irrelevant, same range, scale-matched: see below) | `equal:TOTAL/5` |
+| visual_s*k*, text_s*k* (replicates) | the next `EXTRA_DRAWS` (2) usable Stage 1 libraries of that mode after the pick, by sample index (`report.json` `replicates`); *k* is the library's sample index | `equal:TOTAL` |
 
 Outer seeds 10 and 20 (disjoint from Stage 2a's seed 0, which chose TOTAL), so N = 20 pairs per comparison.
+Replicate arms run on the first outer seed only (10 seeds each); they feed the
+exploratory H2-library analysis, never a gate. `EXTRA_DRAWS=0` turns them off.
+
+**Dummy scale.** `x_ripple` is `0.5 + 0.5 sin(10 x)` (period ~0.63 m). At ~3 m/s
+and dt 0.008 its mean |dPhi| per step is ~0.08, close to the hand library's
+mean realized |shaping| per step per unit weight (~0.094, measured on PACE with
+`equal:10`). The analysis checks the realized scale anyway (H3 below).
 
 **Weight choice.** Library arms carry the same *total* weight TOTAL, split
 equally over their components. The single-component controls get the hand
@@ -173,14 +212,40 @@ wins/N. A comparison **passes** when mean(d) > 0, the CI excludes 0, and p
 | hypothesis | comparisons (AUC) | family / correction |
 |---|---|---|
 | H1 the VLM library speeds up learning | visual vs control | single test |
-| H2 the frames matter | visual vs blank, visual vs shuffled, visual vs text | Holm over 3; H2 holds only if all 3 pass |
+| H2 (`H2_picks_differ_single_draws`) the visual pick beats the blank, shuffled and text picks | visual vs blank, visual vs shuffled, visual vs text | Holm over 3; H2 holds only if all 3 pass |
 | H3 not just velocity or shaping noise | visual vs velocity, visual vs dummy | Holm over 2; H3 holds only if both pass |
 
-Reading H2's parts: visual beating blank and text but not shuffled means the
-frames' content matters but not their order; visual tied with text means the
-model writes the same components without seeing anything.
+**H2 compares single library draws.** Stage 2b trains one library per mode, so
+H2's comparisons are between four particular libraries and their p-values only
+reflect RL-seed noise. A PASS or a tie is conditional on those draws and is
+**not evidence about the modality on its own**: another draw from the same
+mode could rank differently. The library-level evidence is H2-library below.
 
-**Stage 3 gate:** H1 and H3 pass for the visual arm. Stage 3 then evolves the
+Reading H2's parts (each conditional on the draws): visual beating blank and
+text but not shuffled means real robot frames help, but not which parent/group
+or time step each frame is labelled with; visual beating shuffled means the
+correct frame-to-label mapping (group attribution and/or order) matters, not
+necessarily motion. (`shuffled` permutes the frames across parents and time
+under unchanged labels, so it scrambles group attribution as well as order.)
+
+**H3's dummy comparison requires a matched scale.** Per arm, the realized
+per-component scale is the mean over seeds of (sum_k `abs_shaping_per_step` / K)
+/ |`base_reward_per_step`| from `aux_audit.json`. If the dummy's differs from
+the visual arm's by more than a factor of 2 (pre-registered tolerance), or
+cannot be computed (no audit), the dummy comparison is "not evaluable (scale
+mismatch)" (or "scale unknown") and H3 is not decided, so neither is the gate.
+
+**H2-library (exploratory, not gating).** The library is the unit: for every
+library arm (each mode's pick and the visual/text replicates), the mean paired
+AUC difference vs control over its seeds on the first outer seed (where the
+replicates run). For visual vs text: the difference of the library means, the
+SD across draws within each mode, and a permutation test over libraries (exact
+over all relabelings; with 3 vs 3 libraries the smallest attainable p is 0.10,
+so the report marks it descriptive). Only libraries with all pairs complete
+enter it.
+
+**Stage 3 gate:** H1 and H3 pass for the visual arm (H2 and H2-library do not
+enter it). Stage 3 then evolves the
 weights of the visual library. `launch_stage3.sh` refuses to start unless
 `stage2b/report.json` records the gate as passed (`FORCE_STAGE3=1` overrides
 and is logged in the run's `multiaux_stage3.env`).
@@ -198,8 +263,12 @@ provisional result and the verdict "not evaluable".
 - the AUC difference vs control per outer seed;
 - per-step mean differences;
 - shaping scale per arm from `aux_audit.json`:
-  sum_k |w_k F_k| per step over |base reward per step| (a control with an
-  `aux_audit.json` is flagged: shaping leaked in);
+  sum_k |w_k F_k| per step over |base reward per step|, and per component
+  (that sum / K) (a control with an `aux_audit.json` is flagged: shaping
+  leaked in);
+- per arm, the WEIGHTS of its runs; runs of one arm that disagree on WEIGHTS,
+  LIB_SHA, AUX_MODE or MAX_STEPS (`run.env`) are listed as problems;
+- H2-library (above);
 - mechanism: each component's mean on the unshaped probe rollouts, arm minus
   control, paired by seed (did training with `leg_alternation` make the policy
   alternate its legs more?);
@@ -223,7 +292,9 @@ LLMGE_ROBOT=walker2d LLMGE_SEED=xqc USE_LLM_EMITTERS=0 LLMGE_USE_VLM=0
 XQC_EVAL_TIMESTEPS=300000 XQC_EVAL_SEEDS=3 LLMGE_MIGRATION_GEN=0
 LLMGE_AUX_INIT_TOTAL=TOTAL` (each overridable) and calls
 `scripts/llmge_chain.sh`. Relaunching the same run name with another library
-is refused.
+is refused, and so is any relaunch while a job id recorded in
+`<run>/chain_jobs.txt` is still queued or running (ids that finished are
+ignored; a failing squeue refuses too).
 
 ## Monitoring
 
@@ -235,8 +306,8 @@ Queue, Stage 1 progress and picks, every Stage 2 run (last eval step and mean
 return, DONE, jobs used, last history line), the Stage 2 sweep choice and gate,
 Stage 3 job ids, and Traceback / ERROR / time-limit / OOM lines of the logs
 modified in the last HOURS (24). A run that stopped says why in the last
-column (`STOPPED: ...`); fix the cause and rerun the stage launcher, which
-resumes it from its checkpoint.
+column (`STOPPED: ...`, including `STOPPED: SIGTERM` after a scancel); fix the
+cause and rerun the stage launcher, which resumes it from its checkpoint.
 
 ## Choices and caveats
 
@@ -247,9 +318,11 @@ resumes it from its checkpoint.
   last (re)start, not the whole run.
 - **File count.** Scratch is file-count limited: runs write a handful of files
   each, captures one `states.npz` per parent, the probe one JSON per run. The
-  observer env's uv cache (`MULTIAUX_UV_CACHE_DIR`, default
-  `$MULTIAUX_ROOT/cache/uv`) is the largest consumer; point it at an existing
-  uv cache to share one.
+  observer env (torch + transformers) is the largest consumer: its uv cache
+  defaults to the XQC env's existing one (`MULTIAUX_UV_CACHE_DIR`, default
+  `/storage/ice1/5/8/nsani3/xqc-baseline/cache/uv`, same filesystem, so uv
+  hardlinks into the venv); the job warns when that cache does not exist and
+  a fresh one gets created.
 - **Determinism.** XQC on GPU is not bitwise reproducible, so a rerun of a run
   is a new sample from the same seed, not a copy.
 
@@ -257,7 +330,7 @@ resumes it from its checkpoint.
 
 | file | role |
 |---|---|
-| `common.sh` | defaults (`MULTIAUX_ROOT`, `MULTIAUX_REPO`), job submission with DONE / queued / settings checks |
+| `common.sh` | defaults (`MULTIAUX_ROOT`, `MULTIAUX_REPO`), job submission with settings / DONE / queued checks, active-job, GPU-allocation and HF-snapshot helpers |
 | `select_parents.py` | Stage 1 parent selection (stdlib only) |
 | `capture.sbatch` | Stage 1 rollout captures (GPU, EGL) |
 | `emit.sbatch` | Stage 1 library emission (Gemma-3-27B) + analysis |

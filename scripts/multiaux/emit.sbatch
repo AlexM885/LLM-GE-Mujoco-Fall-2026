@@ -3,7 +3,10 @@
 # libraries in each of four modes from the same parents:
 #   visual    the parents' real frames (the treatment)
 #   blank     same prompt, blank frames          (does the VLM look at the frames?)
-#   shuffled  same frames, order shuffled        (does it use the motion, not just stills?)
+#   shuffled  same frames, permuted across parents and time, labels unchanged:
+#             each image's parent/group label and time step are wrong (does the
+#             correct frame-to-label mapping matter: group attribution and/or
+#             order? not specifically motion)
 #   text      no frames, text prompt only        (what does the model write unseen?)
 # src/aux_library.py writes $MULTIAUX_ROOT/stage1/libraries/library_*.json; then
 # analyze_libraries.py writes report.md / report.json there, including the
@@ -23,10 +26,15 @@
 #   MODES (visual,blank,shuffled,text)  ENV_ID (Walker2d-v5)  N_COMPONENTS (5)
 #   TEMPERATURE (0.7)  TOP_P (0.95)  SEED_BASE (0)  MAX_FRAMES_PER_PARENT (16)
 #   MAX_NEW_TOKENS (2048)  MIN_TOP / MIN_BOTTOM (2)
-#   HF_HOME (/storage/ice1/5/8/nsani3/hf_cache, offline)
-#   MULTIAUX_UV_CACHE_DIR ($MULTIAUX_ROOT/cache/uv): uv's cache for the observer
-#     env. It holds torch + transformers once (tens of thousands of files on a
-#     file-count-limited scratch); point it at an existing uv cache to share one.
+#   MULTIAUX_HF_HOME (/storage/ice1/5/8/nsani3/hf_cache): the HF cache holding
+#     MODEL_ID; exported as HF_HOME. The submitting shell's HF_HOME is ignored
+#     (sota/XQC/pace/env.sh points it at an empty cache, which breaks the
+#     offline load). HF_HUB_OFFLINE (1): the job fails at once when that cache
+#     has no snapshot (config.json) of MODEL_ID.
+#   MULTIAUX_UV_CACHE_DIR (/storage/ice1/5/8/nsani3/xqc-baseline/cache/uv, the
+#     XQC env's existing uv cache, same filesystem): uv's cache for the observer
+#     env. A fresh cache would hold another copy of torch + transformers (tens
+#     of thousands of files on a file-count-limited scratch).
 #   EMIT_EXISTING=keep  run even though the output dir already has libraries
 #     (default: refuse, so two emission runs never mix in one report)
 # Parents: the genes of $MULTIAUX_ROOT/stage1/parents.txt whose capture finished.
@@ -75,6 +83,11 @@ if compgen -G "$OUT/library_*.json" >/dev/null && [ "${EMIT_EXISTING:-refuse}" !
     ma_die "$OUT already has library_*.json; move it aside or set EMIT_EXISTING=keep"
 fi
 
+# Not the submitting shell's HF_HOME: env.sh sets it to an empty per-user cache.
+export HF_HOME="${MULTIAUX_HF_HOME:-/storage/ice1/5/8/nsani3/hf_cache}"
+export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
+ma_check_hf_model "$HF_HOME" "$MODEL_ID" "$HF_HUB_OFFLINE"
+
 echo "[emit] $(hostname) job ${SLURM_JOB_ID:-local}: $MODEL_ID, modes $MODES x $SAMPLES samples"
 echo "[emit] top: $TOP_IDS   bottom: $BOTTOM_IDS"
 if command -v module >/dev/null 2>&1; then
@@ -84,11 +97,12 @@ fi
 command -v uv >/dev/null 2>&1 || ma_die "uv not found (module load uv)"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true
 
-export HF_HOME="${HF_HOME:-/storage/ice1/5/8/nsani3/hf_cache}"
-export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
 export TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
-export UV_CACHE_DIR="${MULTIAUX_UV_CACHE_DIR:-$MULTIAUX_ROOT/cache/uv}"
+# An existing cache on the same filesystem: uv hardlinks from it into the
+# observer venv, so the venv adds no second copy of torch's files.
+export UV_CACHE_DIR="${MULTIAUX_UV_CACHE_DIR:-/storage/ice1/5/8/nsani3/xqc-baseline/cache/uv}"
+[ -d "$UV_CACHE_DIR" ] || echo "[emit] WARNING: uv cache $UV_CACHE_DIR does not exist; creating a fresh one (a full torch install's worth of files)"
 mkdir -p "$UV_CACHE_DIR"
 
 {
@@ -97,6 +111,7 @@ mkdir -p "$UV_CACHE_DIR"
         TOP_P "$TOP_P" SEED_BASE "$SEED_BASE" N_COMPONENTS "$N_COMPONENTS" \
         MAX_FRAMES_PER_PARENT "$MAX_FRAMES_PER_PARENT" MAX_NEW_TOKENS "$MAX_NEW_TOKENS" \
         TOP_IDS "$TOP_IDS" BOTTOM_IDS "$BOTTOM_IDS" ENV_ID "$ENV_ID" HF_HOME "$HF_HOME" \
+        HF_HUB_OFFLINE "$HF_HUB_OFFLINE" UV_CACHE_DIR "$UV_CACHE_DIR" \
         GIT_COMMIT "$(git -C "$MULTIAUX_REPO" rev-parse HEAD 2>/dev/null || echo unknown)"
 } > "$OUT/emit.env"
 

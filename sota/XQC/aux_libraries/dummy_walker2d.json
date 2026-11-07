@@ -3,12 +3,12 @@
   "name": "dummy_walker2d",
   "source": "control",
   "env": "Walker2d-v5",
-  "note": "Control: same [0, 1] range as real components but carries no task information. Any library gain that this arm matches comes from adding shaping noise of that size, not from the components.",
+  "note": "Control: same [0, 1] range as real components but carries no task information, and scale-matched to them. Phi = 0.5 + 0.5 sin(10 x) has period ~0.63 m; at ~3 m/s with dt 0.008 its mean |dPhi| per step is ~0.08 (5 * 2/pi * 0.024), close to the hand library's mean realized |shaping| per step per unit weight (~0.094, measured on PACE: equal:10, 20k steps). Any library gain that this arm matches comes from adding task-free shaping of about that size, not from the components. analyze_screen.py checks the realized per-component scale against the treatment arm before H3 uses this arm.",
   "components": [
     {
       "name": "x_ripple",
-      "description": "task-irrelevant potential: a fast sine of the absolute x position (period ~0.17 m)",
-      "code": "def aux_reward(obs, action, info):\n    return float(0.5 + 0.5 * np.sin(37.0 * info[\"x_position\"]))\n"
+      "description": "task-irrelevant potential: a sine of the absolute x position (period ~0.63 m), scale-matched to real components at walking speed",
+      "code": "def aux_reward(obs, action, info):\n    return float(0.5 + 0.5 * np.sin(10.0 * info[\"x_position\"]))\n"
     }
   ]
 }

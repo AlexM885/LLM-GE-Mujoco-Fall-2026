@@ -16,8 +16,11 @@ import math
 import os
 import pickle
 import shutil
+import signal
 import subprocess
 import sys
+import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -65,7 +68,8 @@ def base_curve(seed, step):
     return 50.0 * (seed % 7) + 3000.0 * step / STEPS[-1]
 
 
-def write_run(root, arm, outer, curve_fn, *, library=None, done=True, drop_steps=(), audit=None, probe=None):
+def write_run(root, arm, outer, curve_fn, *, library=None, done=True, drop_steps=(), audit=None, probe=None,
+              env_extra=None):
     run = root / arm / f"seed{outer}"
     run.mkdir(parents=True)
     with open(run / "eval.csv", "w", newline="") as fh:
@@ -77,7 +81,8 @@ def write_run(root, arm, outer, curve_fn, *, library=None, done=True, drop_steps
             for i in range(N_SEEDS):
                 w.writerow(["Walker2d-v5", outer + i, step, curve_fn(outer + i, step), 1.0, "1"])
     lines = ["# identity begin", f"ARM={arm}", "STAGE=stage2b", f"OUTER_SEED={outer}", f"NUM_SEEDS={N_SEEDS}",
-             f"MAX_STEPS={STEPS[-1]}", "EVAL_INTERVAL=25000", f"LIBRARY={library or ''}", "# identity end"]
+             f"MAX_STEPS={STEPS[-1]}", "EVAL_INTERVAL=25000", f"LIBRARY={library or ''}"]
+    lines += [f"{k}={v}" for k, v in (env_extra or {}).items()] + ["# identity end"]
     (run / "run.env").write_text("\n".join(lines) + "\n")
     if library:
         shutil.copy(library, run / "library.json")
@@ -90,11 +95,13 @@ def write_run(root, arm, outer, curve_fn, *, library=None, done=True, drop_steps
     return run
 
 
-def audit_for(weight=2.0, abs_shaping=0.5, base=3.0):
+def audit_for(weight=2.0, abs_shaping=0.5, base=3.0, n_components=1):
+    """aux_audit.json with n_components components, each |shaping| abs_shaping per step."""
     comp = {"weight": weight, "phi_mean": 0.5, "phi_std": 0.1, "phi_fail_rate": 0.0,
             "shaping_per_step": 0.01, "abs_shaping_per_step": abs_shaping}
+    names = ["upright"] + [f"c{j}" for j in range(1, n_components)]
     return {"env_step": 100000, "seeds": [{"env_index": i, "mode": "pbrs", "gamma": 0.995, "steps_taken": 1000,
-                                           "base_reward_per_step": base, "components": {"upright": comp}}
+                                           "base_reward_per_step": base, "components": {n: dict(comp) for n in names}}
                                           for i in range(N_SEEDS)]}
 
 
@@ -158,28 +165,45 @@ def test_screen_pairs_planted_null_and_incomplete(stage_root):
     assert res["skipped_comparisons"] == ["visual:hand"]
     d = res["decisions"]
     assert d["H1_treatment_beats_control"]["verdict"] is True
-    h2 = d["H2_frames_matter"]
+    h2 = d["H2_picks_differ_single_draws"]
     assert h2["verdict"] is None and h2["comparisons"]["shuffled"]["missing_arm"]   # shuffled arm absent
     assert h2["comparisons"]["blank"]["pass"] is True and not h2["comparisons"]["text"]["complete"]
     assert d["stage3_gate"]["passed"] is None           # velocity / dummy absent
 
 
-@pytest.mark.parametrize("velocity_gain, gate", [(0.0, True), (400.0, False)])
-def test_screen_decisions_full_design(tmp_path, velocity_gain, gate):
-    root = tmp_path / "stage2b"
+def full_design_root(root, gains, dummy_abs_shaping=0.5, dummy_audit=True):
+    """Every Stage 2b arm on both outer seeds; library arms carry aux audits
+    (5 components for the visual pick, 1 for the dummy, same per-component scale
+    unless dummy_abs_shaping says otherwise)."""
     jitter = np.random.default_rng(1).normal(0, 30, size=40)
-    gains = {"control": 0.0, "visual": 400.0, "blank": 0.0, "shuffled": 100.0, "text": 0.0,
-             "velocity": velocity_gain, "dummy": 0.0}
     for k, (arm, gain) in enumerate(gains.items()):
+        if arm == "control":
+            audit = None
+        elif arm == "dummy":
+            audit = audit_for(abs_shaping=dummy_abs_shaping) if dummy_audit else None
+        else:
+            audit = audit_for(n_components=5)
         for outer in OUTERS:
             write_run(root, arm, outer,
-                      lambda s, t, g=gain, k=k: base_curve(s, t) + g + (jitter[(s + 7 * k) % 40] if arm != "control" else 0.0),
-                      library=None if arm == "control" else str(HAND))
+                      lambda s, t, g=gain, k=k, arm=arm: base_curve(s, t) + g + (jitter[(s + 7 * k) % 40] if arm != "control" else 0.0),
+                      library=None if arm == "control" else str(HAND), audit=audit)
+    return root
+
+
+FULL_GAINS = {"control": 0.0, "visual": 400.0, "blank": 0.0, "shuffled": 100.0, "text": 0.0,
+              "velocity": 0.0, "dummy": 0.0}
+
+
+@pytest.mark.parametrize("velocity_gain, gate", [(0.0, True), (400.0, False)])
+def test_screen_decisions_full_design(tmp_path, velocity_gain, gate):
+    root = full_design_root(tmp_path / "stage2b", dict(FULL_GAINS, velocity=velocity_gain))
     res, _, _ = screen.analyze(str(root), "control", screen.DEFAULT_COMPARISONS, "visual",
                                ["blank", "shuffled", "text"], ["velocity", "dummy"], "hand_t")
     d = res["decisions"]
     assert d["H1_treatment_beats_control"]["verdict"] is True
-    assert d["H2_frames_matter"]["verdict"] is True and d["H2_frames_matter"]["complete"]
+    h2 = d["H2_picks_differ_single_draws"]
+    assert h2["verdict"] is True and h2["complete"] and "not evidence about the modality" in h2["reading"]
+    assert res["scale_check"]["status"] == "ok" and res["scale_check"]["ratio"] == pytest.approx(1.0)
     assert d["H3_not_velocity_or_scale"]["verdict"] is gate
     assert d["stage3_gate"]["passed"] is gate
     assert "visual:hand" in res["skipped_comparisons"]
@@ -254,6 +278,123 @@ def test_run_env_parsing(tmp_path):
     assert env["WEIGHTS"] == '{"a": 1, "b": 2}' and env["LIBRARY"] == ""
 
 
+def test_screen_dummy_scale_gate(tmp_path):
+    """H3's dummy comparison counts only when the dummy's realized per-component
+    scale is within SCALE_TOLERANCE of the treatment's; otherwise H3 is not decided."""
+    # 5x the treatment's per-component |shaping|: mismatch.
+    root = full_design_root(tmp_path / "mismatch", FULL_GAINS, dummy_abs_shaping=2.5)
+    res, _, _ = screen.analyze(str(root), "control", screen.DEFAULT_COMPARISONS, "visual",
+                               ["blank", "shuffled", "text"], ["velocity", "dummy"], "hand_t")
+    sc = res["scale_check"]
+    assert sc["status"] == "mismatch" and sc["ratio"] == pytest.approx(5.0)
+    assert sc["treatment"] == pytest.approx(0.5 / 3.0) and sc["dummy"] == pytest.approx(2.5 / 3.0)
+    h3 = res["decisions"]["H3_not_velocity_or_scale"]
+    assert h3["comparisons"]["dummy"]["evaluable"] is False
+    assert h3["comparisons"]["dummy"]["note"] == "not evaluable (scale mismatch)"
+    assert h3["comparisons"]["dummy"]["pass"] is True        # would pass, but does not count
+    assert h3["verdict"] is None and h3["provisional"] is None and h3["complete"]
+    assert res["decisions"]["stage3_gate"]["passed"] is None
+    assert res["decisions"]["H1_treatment_beats_control"]["verdict"] is True
+    out = tmp_path / "out"
+    assert screen.main(["--stage-root", str(root), "--out-dir", str(out)]) == 0
+    md = (out / "report.md").read_text()
+    assert "not evaluable (scale mismatch)" in md and "H3 dummy scale check" in md and "**mismatch**" in md
+
+    # Within the factor-2 tolerance (1.8x): evaluable, H3 decided.
+    root = full_design_root(tmp_path / "close", FULL_GAINS, dummy_abs_shaping=0.9)
+    res, _, _ = screen.analyze(str(root), "control", screen.DEFAULT_COMPARISONS, "visual",
+                               ["blank", "shuffled", "text"], ["velocity", "dummy"], "hand_t")
+    assert res["scale_check"]["status"] == "ok" and res["decisions"]["H3_not_velocity_or_scale"]["verdict"] is True
+
+    # No audit for the dummy: the scale cannot be checked, so H3 is not decided either.
+    root = full_design_root(tmp_path / "noaudit", FULL_GAINS, dummy_audit=False)
+    res, _, _ = screen.analyze(str(root), "control", screen.DEFAULT_COMPARISONS, "visual",
+                               ["blank", "shuffled", "text"], ["velocity", "dummy"], "hand_t")
+    assert res["scale_check"]["status"] == "unknown"
+    assert res["decisions"]["H3_not_velocity_or_scale"]["comparisons"]["dummy"]["note"].startswith("not evaluable (scale unknown")
+    assert res["decisions"]["stage3_gate"]["passed"] is None
+
+
+def test_screen_per_arm_settings_consistency(tmp_path):
+    root = tmp_path / "stage2b"
+    write_run(root, "control", 0, base_curve, env_extra={"WEIGHTS": "''", "LIB_SHA": "''", "AUX_MODE": "''"})
+    write_run(root, "control", 10, base_curve, env_extra={"WEIGHTS": "''", "LIB_SHA": "''", "AUX_MODE": "''"})
+    sha = sha256(HAND)
+    write_run(root, "visual", 0, base_curve, library=str(HAND),
+              env_extra={"WEIGHTS": "equal:10", "LIB_SHA": sha, "AUX_MODE": "pbrs"})
+    write_run(root, "visual", 10, base_curve, library=str(HAND),
+              env_extra={"WEIGHTS": "equal:3", "LIB_SHA": sha, "AUX_MODE": "bonus"})
+    res, _, _ = screen.analyze(str(root), "control", [], "visual", [], [], "")
+    probs = res["arms"]["visual"]["problems"]
+    assert any(p.startswith("arm visual runs disagree on WEIGHTS: equal:10 (seed0); equal:3 (seed10)") for p in probs)
+    assert any("arm visual runs disagree on AUX_MODE" in p for p in probs)
+    assert not any("LIB_SHA" in p or "MAX_STEPS" in p for p in probs)
+    assert res["arms"]["visual"]["weights"] == ["equal:10", "equal:3"]
+    assert not any("disagree" in p for p in res["arms"]["control"]["problems"])
+    out = tmp_path / "out"
+    assert screen.main(["--stage-root", str(root), "--out-dir", str(out)]) == 0
+    md = (out / "report.md").read_text()
+    assert "| visual | `equal:10` / `equal:3` |" in md and "| control | none |" in md
+    assert "arm visual runs disagree on WEIGHTS" in md
+
+
+def test_library_permutation():
+    perm = screen.library_permutation([1.0, 2.0, 3.0], [4.0, 5.0, 6.0])
+    assert perm["method"] == "exact" and perm["relabelings"] == 20
+    assert perm["p"] == pytest.approx(2 / 20) and perm["min_attainable_p"] == pytest.approx(2 / 20)
+    assert screen.library_permutation([1.0], [2.0])["p"] == pytest.approx(1.0)
+    assert screen.library_permutation([1.0, 2.0], [])["p"] is None
+
+
+def test_screen_h2_library_replicates(tmp_path):
+    """Replicate library arms (first outer seed only) feed H2-library; H2 itself is renamed and
+    the Stage 3 gate still depends on H1 and H3 only."""
+    root = full_design_root(tmp_path / "stage2b", FULL_GAINS)
+    jitter = np.random.default_rng(2).normal(0, 30, size=10)
+    reps = {"visual_s1": 380.0, "visual_s2": 420.0, "text_s1": 20.0, "text_s2": -20.0}
+    for arm, gain in reps.items():
+        mode, k = arm.split("_s")
+        lib = tmp_path / f"library_{mode}_s{k}.json"
+        shutil.copy(HAND, lib)
+        write_run(root, arm, OUTERS[0], lambda s, t, g=gain: base_curve(s, t) + g + jitter[s % 10],
+                  library=str(lib), audit=audit_for(n_components=5))
+    res, _, _ = screen.analyze(str(root), "control", screen.DEFAULT_COMPARISONS, "visual",
+                               ["blank", "shuffled", "text"], ["velocity", "dummy"], "hand_t")
+    # Replicates are expected on the first outer seed only: no "missing seed10", 10/10 pairs.
+    rep = res["arms"]["visual_s1"]
+    assert rep["replicate"] and rep["expected_outer_seeds"] == [OUTERS[0]] and not rep["problems"]
+    assert res["vs_control"]["visual_s1"]["pairs_complete"] == res["vs_control"]["visual_s1"]["pairs_expected"] == 10
+    assert not res["arms"]["visual"]["replicate"]
+    h = res["h2_library"]
+    assert h["status"] == "exploratory, not gating" and h["outer_seeds"] == [OUTERS[0]]
+    assert set(h["libraries"]) == {"visual", "visual_s1", "visual_s2", "text", "text_s1", "text_s2", "blank", "shuffled"}
+    assert h["libraries"]["visual_s2"]["library"] == "library_visual_s2.json" and h["libraries"]["visual_s2"]["replicate"]
+    assert h["libraries"]["visual"]["n"] == 10                 # the pick, on the first outer seed
+    c = h["contrasts"]["visual_vs_text"]
+    assert c["n"] == [3, 3] and sorted(c["libraries"]["visual"]) == ["visual", "visual_s1", "visual_s2"]
+    assert c["difference"] == pytest.approx(400.0, abs=40.0)
+    assert c["sd_across_draws"]["visual"] is not None and c["sd_across_draws"]["visual"] > 5
+    assert c["permutation"]["method"] == "exact" and c["permutation"]["relabelings"] == 20
+    assert c["permutation"]["p"] == pytest.approx(0.1) and "descriptive only" in c["note"]
+    d = res["decisions"]
+    assert "H2_frames_matter" not in d and d["H2_picks_differ_single_draws"]["verdict"] is True
+    assert d["stage3_gate"]["passed"] is True and d["stage3_gate"]["rule"].startswith("H1 and H3")
+
+    # An incomplete replicate is left out of the library contrast, and listed.
+    shutil.rmtree(root / "text_s2")
+    write_run(root, "text_s2", OUTERS[0], base_curve, library=str(HAND), done=False, drop_steps=(STEPS[-1],))
+    res, _, _ = screen.analyze(str(root), "control", screen.DEFAULT_COMPARISONS, "visual",
+                               ["blank", "shuffled", "text"], ["velocity", "dummy"], "hand_t")
+    c = res["h2_library"]["contrasts"]["visual_vs_text"]
+    assert c["n"] == [3, 2] and c["excluded_incomplete"] == ["text_s2"]
+    out = tmp_path / "out"
+    assert screen.main(["--stage-root", str(root), "--out-dir", str(out)]) == 0
+    md = (out / "report.md").read_text()
+    assert "## H2-library (exploratory, not gating)" in md and "visual_s1 (replicate)" in md
+    assert "H2 the picks differ (single library draws)" in md and "not evidence about the modality" in md
+    assert "Left out (incomplete): text_s2" in md
+
+
 # --------------------------------------------------------------------------- #
 # analyze_libraries
 # --------------------------------------------------------------------------- #
@@ -326,6 +467,11 @@ def test_analyze_libraries_picks_and_stats(library_dir, tmp_path):
     assert picks["visual"]["components"] == ["lean", "knees", "feet"]
     assert picks["text"]["sample"] == 0 and picks["blank"]["sample"] == 0
     assert picks["shuffled"] is None
+    # Replicates: the other usable samples in index order (s1 is unusable: loader refuses it).
+    reps = rep["replicates"]
+    assert [r["sample"] for r in reps["visual"]] == [3] and reps["visual"][0]["file"] == "library_visual_s3.json"
+    assert [r["sample"] for r in reps["text"]] == [1, 2, 3]
+    assert reps["blank"] == [] and reps["shuffled"] == [] and "index order" in rep["replicate_rule"]
     vis = rep["modes"]["visual"]
     assert vis["samples"] == 4 and vis["usable"] == 2
     assert vis["valid_components_per_sample"]["mean"] == pytest.approx(2.75)   # 2, 3 (+ effort), 3, 3
@@ -350,6 +496,7 @@ def test_analyze_libraries_picks_and_stats(library_dir, tmp_path):
     assert sim["visual|text"]["mean"] < 0.5
     md = (out / "report.md").read_text()
     assert "NO USABLE LIBRARY" in md and "visual_vs_text" in md and "FLAGGED matches_hand" in md
+    assert "- text: sample 1 (`library_text_s1.json`), sample 2" in md and "## Replicate draws" in md
 
 
 def test_analyze_libraries_reads_real_emitter_output(tmp_path):
@@ -438,9 +585,30 @@ def test_shell_syntax(name):
     subprocess.run(["bash", "-n", str(SCRIPTS / name)], check=True)
 
 
+FAKE_SQUEUE = """#!/usr/bin/env bash
+# FAKE_SQUEUE_FAIL=1: fail. "-j <id> -o %L": $FAKE_SQUEUE_LEFT (time left).
+# Otherwise: the ids of $FAKE_SQUEUE_JOBS ("id:name ...") whose name is in -n (a comma list).
+[ "${FAKE_SQUEUE_FAIL:-0}" = 1 ] && exit 1
+case " $* " in *" -j "*) echo "${FAKE_SQUEUE_LEFT:-}"; exit 0 ;; esac
+names=""
+while [ $# -gt 0 ]; do case "$1" in -n) names="$2"; shift 2 ;; *) shift ;; esac; done
+for job in ${FAKE_SQUEUE_JOBS:-}; do
+    id="${job%%:*}"; name="${job#*:}"
+    if [ -z "$names" ] || [[ ",$names," == *",$name,"* ]]; then echo "$id"; fi
+done
+"""
+# scontrol show job: EndTime=$FAKE_SCONTROL_END, or a failure when it is unset.
+FAKE_SCONTROL = """#!/usr/bin/env bash
+[ -n "${FAKE_SCONTROL_END:-}" ] || exit 1
+echo "JobId=$3 JobName=fake"
+echo "   StartTime=2026-01-01T00:00:00 EndTime=$FAKE_SCONTROL_END Deadline=N/A"
+"""
+
+
 @pytest.fixture()
 def fake_slurm(tmp_path):
-    """sbatch / squeue stand-ins: sbatch records ARM, OUTER_SEED, LIBRARY, WEIGHTS and its args."""
+    """sbatch / squeue / scontrol stand-ins: sbatch records ARM, OUTER_SEED, LIBRARY, WEIGHTS and its args.
+    nvidia-smi always fails (no GPU here); python runs this interpreter."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "sbatch").write_text(
@@ -450,14 +618,19 @@ def fake_slurm(tmp_path):
         "printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$n\" \"${ARM:-}\" \"${OUTER_SEED:-}\" \"${LIBRARY:-}\" \"${WEIGHTS:-}\" \"$*\""
         " >> \"$FAKE_SLURM/calls.tsv\"\n"
         "echo $n\n")
-    # squeue: no jobs queued; "-j <id> -o %L" (time left) answers $FAKE_SQUEUE_LEFT.
-    (bin_dir / "squeue").write_text('#!/usr/bin/env bash\ncase " $* " in *" -j "*) echo "${FAKE_SQUEUE_LEFT:-}" ;; esac\n')
+    (bin_dir / "squeue").write_text(FAKE_SQUEUE)
+    (bin_dir / "scontrol").write_text(FAKE_SCONTROL)
+    (bin_dir / "nvidia-smi").write_text("#!/usr/bin/env bash\nexit 1\n")
+    (bin_dir / "python").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
     for f in bin_dir.iterdir():
         f.chmod(0o755)
     root = tmp_path / "multiaux"
     env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", FAKE_SLURM=str(tmp_path),
                MULTIAUX_ROOT=str(root), MULTIAUX_REPO=str(REPO), USER=os.environ.get("USER", "tester"))
-    for k in ("TOTAL", "WEIGHTS", "LIBRARY", "ARM", "OUTER_SEEDS", "ARMS", "NUM_SEEDS", "MULTIAUX_SBATCH_EXTRA"):
+    for k in ("TOTAL", "WEIGHTS", "LIBRARY", "ARM", "OUTER_SEEDS", "ARMS", "NUM_SEEDS", "MULTIAUX_SBATCH_EXTRA",
+              "SLURM_JOB_ID", "SLURM_JOB_GPUS", "SLURM_GPUS_ON_NODE", "CUDA_VISIBLE_DEVICES", "REQUIRE_GPU",
+              "HF_HOME", "MULTIAUX_HF_HOME", "HF_HUB_OFFLINE", "MODEL_ID", "EXTRA_DRAWS", "RESUBMITS_LEFT",
+              "MODE", "MAX_STEPS", "EVAL_INTERVAL"):
         env.pop(k, None)
 
     def calls():
@@ -468,8 +641,126 @@ def fake_slurm(tmp_path):
     return root, env, calls
 
 
-def run_script(name, env, *args):
-    return subprocess.run(["bash", str(SCRIPTS / name), *args], env=env, capture_output=True, text=True)
+def run_script(name, env, *args, scripts=SCRIPTS):
+    return subprocess.run(["bash", str(scripts / name), *args], env=env, capture_output=True, text=True)
+
+
+# A checkout stand-in for running train_arm.sbatch and launch_stage3.sh without
+# XQC: the real scripts/multiaux, a stub env.sh, a stub train_xqc.py whose
+# behaviour FAKE_TRAIN picks, and stub jax / xqc.envs.multi_aux for the preflight.
+FAKE_TRAIN_XQC = r'''
+import json, os, signal, sys, time
+args = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a)
+run_dir = args["run_dir"]
+with open(os.path.join(run_dir, "fake_train_args.json"), "w") as fh:
+    json.dump(sys.argv[1:], fh)
+with open(os.path.join(run_dir, "fake_train_calls.log"), "a") as fh:
+    fh.write(" ".join(sys.argv[1:]) + "\n")
+ckpt = os.path.join(run_dir, "checkpoints")
+os.makedirs(ckpt, exist_ok=True)
+
+
+def step():
+    p = os.path.join(ckpt, "latest")
+    return int(open(p).read().strip().replace("step_", "")) if os.path.exists(p) else 0
+
+
+def checkpoint_and_exit(*_):
+    new_step = step() + 1000
+    with open(os.path.join(ckpt, "latest"), "w") as fh:
+        fh.write(f"step_{new_step:08d}")
+    sys.exit(0)
+
+
+how = os.environ.get("FAKE_TRAIN", "done")
+if how == "done":
+    open(os.path.join(run_dir, "DONE"), "w").close()
+elif how == "advance":
+    checkpoint_and_exit()
+elif how == "crash":                       # dies mid-write: an empty checkpoints/latest
+    open(os.path.join(ckpt, "latest"), "w").close()
+    sys.exit(1)
+elif how == "wait":
+    signal.signal(signal.SIGTERM, checkpoint_and_exit)
+    signal.signal(signal.SIGUSR1, checkpoint_and_exit)
+    open(os.path.join(run_dir, "fake_train_waiting"), "w").close()
+    time.sleep(60)
+    sys.exit(3)
+'''
+FAKE_JAX = """import os
+
+
+class _Device:
+    def __init__(self, platform):
+        self.platform = platform
+
+    def __repr__(self):
+        return f"FakeDevice({self.platform})"
+
+
+def default_backend():
+    return os.environ.get("FAKE_JAX_BACKEND", "cpu")
+
+
+def devices():
+    return [_Device(default_backend())]
+"""
+FAKE_MULTI_AUX = """import json
+import numpy as np
+
+
+class _Component:
+    def __init__(self, name):
+        self.name = name
+
+
+def load_library(path, state_only=True):
+    with open(path) as fh:
+        data = json.load(fh)
+    return data, [_Component(c["name"]) for c in data["components"]]
+
+
+def parse_weights(spec, names, index):
+    return np.ones(len(names))
+"""
+FAKE_CHAIN = """#!/bin/bash
+cd "$(dirname "$0")/.."
+mkdir -p "$1"
+echo "$*" >> "$1/fake_chain_calls.log"
+{ echo "servers: 701"; echo "controllers: 801"; } | tee -a "$1/chain_jobs.txt"
+"""
+
+
+@pytest.fixture()
+def fake_repo(tmp_path):
+    repo = tmp_path / "repo"
+    shutil.copytree(SCRIPTS, repo / "scripts" / "multiaux", ignore=shutil.ignore_patterns("__pycache__"))
+    xqc = repo / "sota" / "XQC"
+    (xqc / "pace").mkdir(parents=True)
+    (xqc / "pace" / "env.sh").write_text('export XQC_CODE="$XQC_REPO/sota/XQC"\n')
+    (xqc / "train_xqc.py").write_text(FAKE_TRAIN_XQC)
+    (xqc / "jax.py").write_text(FAKE_JAX)
+    (xqc / "xqc" / "envs").mkdir(parents=True)
+    (xqc / "xqc" / "__init__.py").write_text("")
+    (xqc / "xqc" / "envs" / "__init__.py").write_text("")
+    (xqc / "xqc" / "envs" / "multi_aux.py").write_text(FAKE_MULTI_AUX)
+    (repo / "src" / "cfg").mkdir(parents=True)
+    (repo / "src" / "make_multiaux_seed.py").write_text("raise SystemExit('stub')\n")
+    (repo / "src" / "cfg" / "run_options.py").write_text("MULTI_AUX = 'LLMGE_MULTI_AUX'\n")
+    (repo / "scripts" / "llmge_chain.sh").write_text(FAKE_CHAIN)
+    return repo
+
+
+def arm_env(env, repo, **kv):
+    """train_arm.sbatch environment on the fake checkout: a control arm unless kv says otherwise."""
+    out = dict(env, MULTIAUX_REPO=str(repo), ARM="a", STAGE="s", OUTER_SEED="0", NUM_SEEDS="10",
+               RESUBMITS_LEFT="0", FAKE_TRAIN="done")
+    out.update(kv)
+    return out
+
+
+def train_args(run):
+    return json.loads((run / "fake_train_args.json").read_text())
 
 
 def test_launch_stage2a(fake_slurm):
@@ -562,6 +853,312 @@ def test_train_arm_rejects_misconfiguration(fake_slurm, overrides, message):
     r = run_script("train_arm.sbatch", env)
     assert r.returncode == 1 and message in r.stderr, r.stderr
     assert not (root / "s").exists()
+
+
+def test_gpu_jobs_run_on_nvidia_nodes_only():
+    for name in ("train_arm.sbatch", "capture.sbatch"):
+        assert "#SBATCH -C nvidia-gpu" in (SCRIPTS / name).read_text().splitlines(), name
+
+
+@pytest.mark.parametrize("env_vars, allocated", [
+    ({}, False), ({"SLURM_JOB_GPUS": "0"}, True), ({"SLURM_GPUS_ON_NODE": "1"}, True),
+    ({"SLURM_GPUS_ON_NODE": "0"}, False), ({"CUDA_VISIBLE_DEVICES": "0"}, True),
+    ({"CUDA_VISIBLE_DEVICES": ""}, False), ({"CUDA_VISIBLE_DEVICES": "-1"}, False),
+    ({"CUDA_VISIBLE_DEVICES": "NoDevFiles"}, False)])
+def test_ma_gpu_allocated(fake_slurm, env_vars, allocated):
+    _, env, _ = fake_slurm
+    r = subprocess.run(["bash", "-c", f'source "{SCRIPTS}/common.sh"; ma_gpu_allocated'], env=dict(env, **env_vars))
+    assert (r.returncode == 0) is allocated
+
+
+def test_train_arm_require_gpu_auto_follows_the_allocation(fake_slurm, fake_repo):
+    """A GPU allocation on a node where JAX only finds the CPU (an AMD node) fails the
+    preflight instead of training on the CPU; nvidia-smi is absent here throughout."""
+    root, env, _ = fake_slurm
+    scripts = fake_repo / "scripts" / "multiaux"
+    r = run_script("train_arm.sbatch", arm_env(env, fake_repo, ARM="amd", SLURM_JOB_GPUS="0", FAKE_JAX_BACKEND="cpu"),
+                   scripts=scripts)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "REQUIRE_GPU=auto -> 1 (Slurm GPU allocation: 1" in r.stdout
+    assert "although a GPU was allocated" in r.stdout and "preflight failed" in r.stdout
+    assert not (root / "s" / "amd" / "seed0" / "fake_train_args.json").exists()
+    r = run_script("train_arm.sbatch", arm_env(env, fake_repo, ARM="nv", CUDA_VISIBLE_DEVICES="0", FAKE_JAX_BACKEND="gpu"),
+                   scripts=scripts)
+    assert r.returncode == 0 and "[preflight] JAX backend gpu" in r.stdout and (root / "s" / "nv" / "seed0" / "DONE").exists()
+    # No GPU in the allocation: auto -> 0, no JAX check. An explicit 0 overrides an allocation.
+    for arm, extra in (("cpu", {}), ("forced", {"REQUIRE_GPU": "0", "SLURM_JOB_GPUS": "0"})):
+        r = run_script("train_arm.sbatch", arm_env(env, fake_repo, ARM=arm, FAKE_JAX_BACKEND="cpu", **extra), scripts=scripts)
+        assert r.returncode == 0 and "-> 0" in r.stdout and "JAX backend" not in r.stdout, r.stdout
+    r = run_script("train_arm.sbatch", arm_env(env, fake_repo, ARM="bad", REQUIRE_GPU="yes"), scripts=scripts)
+    assert r.returncode == 1 and "expected auto, 0 or 1" in r.stderr and not (root / "s" / "bad").exists()
+
+
+@pytest.mark.parametrize("require_gpu", [None, "1"])
+def test_train_arm_resubmit_passes_the_original_require_gpu(fake_slurm, fake_repo, require_gpu):
+    root, env, calls = fake_slurm
+    extra = {} if require_gpu is None else {"REQUIRE_GPU": require_gpu}
+    e = arm_env(env, fake_repo, SLURM_JOB_ID="4242", SLURM_JOB_GPUS="0", FAKE_JAX_BACKEND="gpu",
+                FAKE_TRAIN="advance", RESUBMITS_LEFT="2", FAKE_SQUEUE_LEFT="2:00:00", **extra)
+    r = run_script("train_arm.sbatch", e, scripts=fake_repo / "scripts" / "multiaux")
+    assert r.returncode == 0, r.stdout + r.stderr
+    rows = calls()
+    # auto stays auto: the next job resolves it on its own node.
+    assert len(rows) == 1 and f"--export=ALL,RESUBMITS_LEFT=1,REQUIRE_GPU={require_gpu or 'auto'} " in rows[0][5] + " "
+    assert "max_runtime_s=7080" in train_args(root / "s" / "a" / "seed0")     # squeue %L 2:00:00 = 7200 s
+
+
+@pytest.mark.parametrize("sig, resubmits", [(signal.SIGTERM, 0), (signal.SIGUSR1, 1)])
+def test_train_arm_sigterm_stops_the_chain(fake_slurm, fake_repo, sig, resubmits):
+    """scancel (TERM) checkpoints and stops the arm; USR1 (wall limit ahead) checkpoints and resubmits."""
+    root, env, calls = fake_slurm
+    run = root / "s" / "a" / "seed0"
+    e = arm_env(env, fake_repo, SLURM_JOB_ID="4242", FAKE_TRAIN="wait", RESUBMITS_LEFT="2", FAKE_SQUEUE_LEFT="2:00:00")
+    proc = subprocess.Popen(["bash", str(fake_repo / "scripts" / "multiaux" / "train_arm.sbatch")], env=e,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        deadline = time.time() + 30
+        while not (run / "fake_train_waiting").exists():
+            assert proc.poll() is None, proc.communicate()
+            assert time.time() < deadline, "fake training never started"
+            time.sleep(0.05)
+        proc.send_signal(sig)
+        out, err = proc.communicate(timeout=30)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    history = (run / "history.log").read_text()
+    assert f"received {sig.name[3:]}, forwarding" in history, out + err
+    assert "checkpoint step 0 -> 1000" in history
+    assert len(calls()) == resubmits
+    if sig == signal.SIGTERM:
+        assert proc.returncode == 143
+        assert "STOPPED: SIGTERM" in history and "not resubmitting; rerun the launcher to continue" in history
+    else:
+        assert proc.returncode == 0 and "resubmitted as job" in history and "STOPPED" not in history
+
+
+def test_train_arm_crash_with_unreadable_checkpoint_is_not_progress(fake_slurm, fake_repo):
+    root, env, calls = fake_slurm
+    e = arm_env(env, fake_repo, SLURM_JOB_ID="4242", FAKE_TRAIN="crash", RESUBMITS_LEFT="2", FAKE_SQUEUE_LEFT="2:00:00")
+    r = run_script("train_arm.sbatch", e, scripts=fake_repo / "scripts" / "multiaux")
+    assert r.returncode == 1 and "STOPPED: no progress (rc=1" in r.stdout and not calls()
+    assert "integer expected" not in r.stderr
+
+
+def test_train_arm_time_left_falls_back_to_scontrol(fake_slurm, fake_repo):
+    root, env, _ = fake_slurm
+    scripts = fake_repo / "scripts" / "multiaux"
+    end = (datetime.now() + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S")
+    r = run_script("train_arm.sbatch", arm_env(env, fake_repo, ARM="sc", SLURM_JOB_ID="4242", FAKE_SQUEUE_LEFT="",
+                                               FAKE_SCONTROL_END=end), scripts=scripts)
+    assert r.returncode == 0, r.stdout + r.stderr
+    limit = [int(a.split("=")[1]) for a in train_args(root / "s" / "sc" / "seed0") if a.startswith("max_runtime_s=")]
+    assert len(limit) == 1 and 7200 - 120 - 60 <= limit[0] <= 7200 - 120
+    # Neither squeue nor scontrol answers: no max_runtime_s at all (never 60 s), USR1 stops the job.
+    r = run_script("train_arm.sbatch", arm_env(env, fake_repo, ARM="none", SLURM_JOB_ID="4242", FAKE_SQUEUE_FAIL="1"),
+                   scripts=scripts)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not any(a.startswith("max_runtime_s") for a in train_args(root / "s" / "none" / "seed0"))
+    assert "relying on USR1" in (root / "s" / "none" / "seed0" / "history.log").read_text()
+
+
+def test_train_arm_checks_identity_before_done(fake_slurm, fake_repo, tmp_path):
+    root, env, _ = fake_slurm
+    scripts = fake_repo / "scripts" / "multiaux"
+    run = root / "s" / "a" / "seed0"
+    lib = tmp_path / "lib.json"
+    shutil.copy(HAND, lib)
+    r = run_script("train_arm.sbatch", arm_env(env, fake_repo, LIBRARY=str(lib), WEIGHTS="equal:10"), scripts=scripts)
+    assert r.returncode == 0 and (run / "DONE").exists(), r.stdout + r.stderr
+    assert f"LIB_SHA={sha256(lib)}" in (run / "run.env").read_text()
+    # A DONE run is no excuse: other weights are refused, not waved through as "nothing to do".
+    r = run_script("train_arm.sbatch", arm_env(env, fake_repo, LIBRARY=str(lib), WEIGHTS="equal:3"), scripts=scripts)
+    assert r.returncode == 1 and "settings changed" in r.stdout and "DONE already present" not in r.stdout
+    r = run_script("train_arm.sbatch", arm_env(env, fake_repo, LIBRARY=str(lib), WEIGHTS="equal:10"), scripts=scripts)
+    assert r.returncode == 0 and "DONE already present" in r.stdout
+
+
+def test_train_arm_restarts_from_the_frozen_library(fake_slurm, fake_repo, tmp_path):
+    root, env, _ = fake_slurm
+    scripts = fake_repo / "scripts" / "multiaux"
+    run = root / "s" / "a" / "seed0"
+    lib = tmp_path / "lib.json"
+    shutil.copy(HAND, lib)
+    e = arm_env(env, fake_repo, LIBRARY=str(lib), WEIGHTS="equal:10", FAKE_TRAIN="advance")
+    r = run_script("train_arm.sbatch", e, scripts=scripts)
+    assert r.returncode == 1 and "no resubmits left" in r.stdout, r.stdout + r.stderr   # RESUBMITS_LEFT=0
+    frozen = sha256(run / "library.json")
+    lib.unlink()                                       # the source moved away
+    r = run_script("train_arm.sbatch", e, scripts=scripts)
+    assert "no longer exists; training continues from the frozen copy" in r.stdout and "no resubmits left" in r.stdout
+    lib.write_text(json.dumps(dict(json.loads(HAND.read_text()), note="edited later")))   # the source changed
+    r = run_script("train_arm.sbatch", e, scripts=scripts)
+    assert "changed since this run started" in r.stdout and "no resubmits left" in r.stdout
+    assert len((run / "fake_train_calls.log").read_text().splitlines()) == 3
+    assert sha256(run / "library.json") == frozen
+    # The frozen copy itself no longer matches run.env's LIB_SHA: refused.
+    (run / "library.json").write_text(lib.read_text())
+    r = run_script("train_arm.sbatch", e, scripts=scripts)
+    assert r.returncode == 1 and "settings changed" in r.stdout
+    assert len((run / "fake_train_calls.log").read_text().splitlines()) == 3
+
+
+def run_env_text(**kv):
+    """A run.env identity block as train_arm.sbatch writes it (printf %q: '' for empty)."""
+    return "# identity begin\n" + "".join(f"{k}={v or chr(39) * 2}\n" for k, v in kv.items()) + "# identity end\n"
+
+
+def test_launch_reuses_done_runs_only_with_their_settings(fake_slurm, tmp_path):
+    root, env, calls = fake_slurm
+    budget = {"NUM_SEEDS": "10", "MAX_STEPS": "300000", "EVAL_INTERVAL": "25000"}
+    hand_sha = sha256(HAND)
+    for arm, w in (("control", ""), ("hand_t1", "equal:1"), ("hand_t3", "equal:3"), ("hand_t10", "equal:10"),
+                   ("hand_t30", "equal:30")):
+        run = root / "stage2a" / arm / "seed0"
+        run.mkdir(parents=True)
+        (run / "run.env").write_text(run_env_text(WEIGHTS=w, LIB_SHA=hand_sha if w else "", AUX_MODE="pbrs" if w else "",
+                                                  **budget))
+        (run / "DONE").write_text("")
+    r = run_script("launch_stage2a.sh", env)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.count("DONE, reusing") == 5 and not calls()
+    t3 = root / "stage2a" / "hand_t3" / "seed0" / "run.env"
+    t3.write_text(run_env_text(WEIGHTS="equal:2", LIB_SHA=hand_sha, AUX_MODE="pbrs", **budget))
+    r = run_script("launch_stage2a.sh", env)
+    assert r.returncode != 0 and "other weights" in r.stderr and "WEIGHTS: run.env equal:2, now equal:3" in r.stderr
+    assert "hand_t3" not in r.stdout and not calls()
+    t3.write_text(run_env_text(WEIGHTS="equal:3", LIB_SHA=hand_sha, AUX_MODE="pbrs", **dict(budget, MAX_STEPS="100000")))
+    r = run_script("launch_stage2a.sh", env)
+    assert r.returncode != 0 and "MAX_STEPS: run.env 100000, now 300000" in r.stderr
+    # A started run whose source library moved is checked against its frozen copy, not refused.
+    run = tmp_path / "moved" / "seed0"
+    run.mkdir(parents=True)
+    shutil.copy(HAND, run / "library.json")
+    (run / "run.env").write_text(run_env_text(WEIGHTS="equal:10", LIB_SHA=hand_sha, AUX_MODE="pbrs", **budget))
+    check = f'source "{SCRIPTS}/common.sh"; NUM_SEEDS=10 MAX_STEPS=300000 EVAL_INTERVAL=25000; ' \
+            f'ma_check_run_env "{run}" /gone/library.json equal:10'
+    r = subprocess.run(["bash", "-c", check], env=env, capture_output=True, text=True)
+    assert r.returncode == 0 and "is gone; checking" in r.stderr, r.stderr
+
+
+def stage1_root(root):
+    s1 = root / "stage1"
+    s1.mkdir(parents=True)
+    (s1 / "parents.txt").write_text("g_a top /x\ng_b top /x\ng_c bottom /x\ng_d bottom /x\n")
+    (s1 / "fitness_map.json").write_text("{}")
+    return s1
+
+
+def hf_cache(path, model="google/gemma-3-27b-it"):
+    snap = path / "hub" / f"models--{model.replace('/', '--')}" / "snapshots" / "0123abcd"
+    snap.mkdir(parents=True)
+    (snap / "config.json").write_text("{}")
+    return path
+
+
+def test_launch_stage1_preflight_and_dependencies(fake_slurm, tmp_path):
+    root, env, calls = fake_slurm
+    stage1_root(root)
+    empty = tmp_path / "empty_hf"
+    empty.mkdir()
+    hf = hf_cache(tmp_path / "hf")
+    # Offline and no snapshot where the job will look (MULTIAUX_HF_HOME; the shell's HF_HOME does not count).
+    r = run_script("launch_stage1.sh", dict(env, HF_HOME=str(hf), MULTIAUX_HF_HOME=str(empty)))
+    assert r.returncode != 0 and "has no snapshot of google/gemma-3-27b-it" in r.stderr and not calls()
+    r = run_script("launch_stage1.sh", dict(env, HF_HOME=str(empty), MULTIAUX_HF_HOME=str(hf)))
+    assert r.returncode == 0, r.stderr
+    cap, emit = calls()
+    assert "--job-name=ma-capture" in cap[5] and "capture.sbatch" in cap[5]
+    assert f"--dependency=afterok:{cap[0]}" in emit[5] and "--kill-on-invalid-dep=yes" in emit[5]
+    assert "--job-name=ma-emit" in emit[5]
+    # A relaunch while this stage's capture or emit job is queued or running is refused.
+    for job in (f"{cap[0]}:ma-capture", f"{emit[0]}:ma-emit"):
+        r = run_script("launch_stage1.sh", dict(env, MULTIAUX_HF_HOME=str(hf), FAKE_SQUEUE_JOBS=f"{job} 77:other"))
+        assert r.returncode != 0 and f"job(s) {job.split(':')[0]} still queued or running" in r.stderr
+        assert not calls()
+    # Online loading needs no local snapshot.
+    r = run_script("launch_stage1.sh", dict(env, MULTIAUX_HF_HOME=str(empty), HF_HUB_OFFLINE="0",
+                                            FAKE_SQUEUE_JOBS="77:other"))
+    assert r.returncode == 0, r.stderr
+    assert len(calls()) == 2
+
+
+def test_emit_ignores_the_shell_hf_home(fake_slurm, tmp_path):
+    root, env, _ = fake_slurm
+    s1 = stage1_root(root)
+    for gene in ("g_a", "g_b", "g_c", "g_d"):
+        (s1 / "captures" / gene).mkdir(parents=True)
+        (s1 / "captures" / gene / "manifest.json").write_text("{}")
+        (s1 / "captures" / gene / "states.npz").write_text("")
+    empty = tmp_path / "empty_hf"
+    empty.mkdir()
+    # env.sh's HF_HOME in the submitting shell has the model; MULTIAUX_HF_HOME (what the job uses) does not.
+    r = run_script("emit.sbatch", dict(env, HF_HOME=str(hf_cache(tmp_path / "hf")), MULTIAUX_HF_HOME=str(empty)))
+    assert r.returncode != 0 and f"{empty}/hub has no snapshot of google/gemma-3-27b-it" in r.stderr, r.stderr
+
+
+def test_launch_stage3_refuses_while_its_chain_runs(fake_slurm, fake_repo):
+    root, env, _ = fake_slurm
+    (root / "stage2b").mkdir(parents=True)
+    (root / "stage2b" / "report.json").write_text(json.dumps({"decisions": {"stage3_gate": {"passed": True}}}))
+    run = fake_repo / "ma_run"
+    run.mkdir()
+    (run / "network_multiaux_seed.py").write_text("# seed gene\n")
+    (run / "chain_jobs.txt").write_text("# earlier launch\nservers: 501\ncontrollers: 601 602\n")
+    e = dict(env, MULTIAUX_REPO=str(fake_repo), TOTAL="10", LIBRARY=str(HAND))
+    scripts = fake_repo / "scripts" / "multiaux"
+    r = run_script("launch_stage3.sh", dict(e, FAKE_SQUEUE_JOBS="602:run.sh 9:other"), "ma_run", "1", "1", scripts=scripts)
+    assert r.returncode != 0 and "still has queued or running jobs: 602" in r.stderr
+    r = run_script("launch_stage3.sh", dict(e, FAKE_SQUEUE_FAIL="1"), "ma_run", "1", "1", scripts=scripts)
+    assert r.returncode != 0 and "squeue failed" in r.stderr
+    assert not (run / "fake_chain_calls.log").exists()
+    # Every recorded job finished (not in squeue): the relaunch goes ahead.
+    r = run_script("launch_stage3.sh", dict(e, FAKE_SQUEUE_JOBS="9:other"), "ma_run", "1", "1", scripts=scripts)
+    assert r.returncode == 0, r.stderr
+    assert (run / "fake_chain_calls.log").read_text().split() == ["ma_run", "1", "1"]
+    # The new chain's ids are recorded too: relaunching while they run is refused.
+    r = run_script("launch_stage3.sh", dict(e, FAKE_SQUEUE_JOBS="801:run.sh"), "ma_run", "1", "1", scripts=scripts)
+    assert r.returncode != 0 and "still has queued or running jobs: 801" in r.stderr
+    assert len((run / "fake_chain_calls.log").read_text().splitlines()) == 1
+
+
+def test_launch_stage2b_library_replicates(fake_slurm, tmp_path):
+    import re
+    root, env, calls = fake_slurm
+    lib_dir = root / "stage1" / "libraries"
+    lib_dir.mkdir(parents=True)
+    path = {}
+    for mode in ("visual", "blank", "shuffled", "text"):
+        for k in range(4):
+            path[mode, k] = lib_dir / f"library_{mode}_s{k}.json"
+            shutil.copy(HAND, path[mode, k])
+    picks = {m: {"path": str(path[m, 0]), "sample": 0} for m in ("visual", "blank", "shuffled", "text")}
+    reps = {"visual": [{"sample": 1, "path": str(path["visual", 1])}, {"sample": 3, "path": str(path["visual", 3])}],
+            "text": [{"sample": 2, "path": str(path["text", 2])}],
+            "blank": [{"sample": 1, "path": str(path["blank", 1])}]}
+    (lib_dir / "report.json").write_text(json.dumps({"picks": picks, "replicates": reps}))
+    r = run_script("launch_stage2b.sh", env, "10")
+    assert r.returncode == 0, r.stderr
+    rows = calls()
+    is_rep = lambda c: re.fullmatch(r"[a-z]+_s\d+", c[1]) is not None  # noqa: E731
+    assert len([c for c in rows if not is_rep(c)]) == 16
+    # visual and text only (not blank), first outer seed only, same weights as the picks.
+    assert [(c[1], c[2], c[3], c[4]) for c in rows if is_rep(c)] == [
+        ("visual_s1", "10", str(path["visual", 1]), "equal:10"), ("visual_s3", "10", str(path["visual", 3]), "equal:10"),
+        ("text_s2", "10", str(path["text", 2]), "equal:10")]
+    assert "only 1 usable text libraries besides the pick (EXTRA_DRAWS=2)" in r.stderr
+    assert "replicates=[visual_s1 visual_s3 text_s2] on outer 10" in (root / "stage2b" / "jobs.txt").read_text()
+    # A report without "replicates" (older analyze_libraries.py): usable samples by index, the pick left out.
+    samples = [{"mode": m, "sample": k, "usable": not (m == "visual" and k == 1), "path": str(path[m, k])}
+               for m in ("visual", "text") for k in range(4)]
+    (tmp_path / "old_report.json").write_text(json.dumps({"picks": picks, "samples": samples}))
+    r = run_script("launch_stage2b.sh", dict(env, MULTIAUX_ROOT=str(tmp_path / "r2"), EXTRA_DRAWS="1",
+                                             PICKS_REPORT=str(tmp_path / "old_report.json")), "10")
+    assert r.returncode == 0, r.stderr
+    assert [c[1] for c in calls() if is_rep(c)] == ["visual_s2", "text_s1"]
+    r = run_script("launch_stage2b.sh", dict(env, MULTIAUX_ROOT=str(tmp_path / "r3"), EXTRA_DRAWS="0",
+                                             PICKS_REPORT=str(lib_dir / "report.json")), "10")
+    assert r.returncode == 0 and len(calls()) == 16
 
 
 # --------------------------------------------------------------------------- #

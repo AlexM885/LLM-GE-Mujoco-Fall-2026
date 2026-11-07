@@ -21,13 +21,25 @@ flips), and wins/N. Per-step mean differences are reported too. Arm-vs-arm
 comparisons (visual vs text, ...) use the same pairing.
 
 Nothing is dropped silently: missing outer seeds, runs without eval.csv or not
-DONE, and pairs missing eval steps are listed per arm, and statistics use only
-complete pairs (n is always printed).
+DONE, pairs missing eval steps, and runs of one arm that disagree on WEIGHTS,
+LIB_SHA, AUX_MODE or MAX_STEPS (run.env) are listed per arm, and statistics use
+only complete pairs (n is always printed).
 
 Also: shaping scale per arm from aux_audit.json (sum_k |w_k F_k| per step over
-|base reward per step|; a control with an aux_audit.json is flagged, it was
-shaped), and the mechanism check from probe.json (probe_components.py): each
-library component's mean on the unshaped rollouts, arm vs control, paired by seed.
+|base reward per step|, and the same per component: that sum / K; a control
+with an aux_audit.json is flagged, it was shaped), and the mechanism check from
+probe.json (probe_components.py): each library component's mean on the unshaped
+rollouts, arm vs control, paired by seed.
+
+H3's dummy comparison is evaluable only when the dummy's realized per-component
+scale is within a factor SCALE_TOLERANCE of the treatment's (pre-registered);
+otherwise H3 is not decided. H2 compares one library draw per mode
+(H2_picks_differ_single_draws): its p-values reflect RL-seed noise only, so it
+says nothing about the modality on its own. Library replicates (arms
+<mode>_s<k>, first outer seed only, launch_stage2b.sh EXTRA_DRAWS) feed the
+exploratory, non-gating H2-library table: per library the mean paired AUC diff
+vs control, and for the treatment vs text the difference of library means, the
+SD across draws, and an exact permutation test over libraries.
 
 Writes report.md and report.json to --out-dir (default: the stage root), and
 learning_curves.png when matplotlib is importable. Pre-registered decisions
@@ -39,6 +51,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -55,6 +68,16 @@ EXACT_MAX_N = 22
 N_SIGNFLIP_MC = 200_000
 ALPHA = 0.05
 RNG_SEED = 20251107
+#: Pre-registered: the dummy's realized per-component shaping scale must lie
+#: within this factor of the treatment's for H3's dummy comparison to count.
+SCALE_TOLERANCE = 2.0
+#: run.env keys every run of one arm must share.
+CONSISTENCY_KEYS = ("WEIGHTS", "LIB_SHA", "AUX_MODE", "MAX_STEPS")
+#: Library replicate arms (launch_stage2b.sh EXTRA_DRAWS): <mode>_s<sample index>.
+REPLICATE_RE = re.compile(r"^(?P<mode>[A-Za-z0-9.-]+)_s(?P<sample>\d+)$")
+#: Modes whose library-level contrast with the treatment H2-library reports.
+LIBRARY_CONTRASTS = ("text",)
+EXACT_MAX_RELABELINGS = 1_000_000
 DEFAULT_COMPARISONS = (
     ["visual:text", "visual:blank", "visual:shuffled", "visual:hand"]
     + [f"{a}:{b}" for a in ("visual", "blank", "shuffled", "text", "hand") for b in ("dummy", "velocity")]
@@ -300,7 +323,13 @@ def compare(runs_a: dict, runs_b: dict, des: dict, name_a: str, name_b: str) -> 
 
 
 def shaping_scale(runs: dict, is_control: bool) -> dict:
-    ratios, weight_totals, signed, problems, steps = [], [], [], [], set()
+    """Realized shaping scale from aux_audit.json, per seed then averaged.
+
+    ratio: sum_k |w_k F_k| per step / |base reward per step|.
+    per_component_ratio: (sum_k |w_k F_k| per step / K) / |base reward per step|,
+    the scale of one component, comparable across libraries of different K.
+    """
+    ratios, per_comp, weight_totals, signed, problems, steps = [], [], [], [], [], set()
     for outer, run in sorted(runs.items()):
         audit = run["audit"]
         if audit is None:
@@ -315,12 +344,15 @@ def shaping_scale(runs: dict, is_control: bool) -> dict:
             abs_sum = sum(c.get("abs_shaping_per_step", 0.0) for c in comps.values())
             base = abs(entry.get("base_reward_per_step", 0.0))
             ratios.append(abs_sum / base if base > 0 else float("inf"))
+            if comps and base > 0:
+                per_comp.append(abs_sum / len(comps) / base)
             weight_totals.append(sum(c.get("weight", 0.0) for c in comps.values()))
             signed.append(sum(c.get("shaping_per_step", 0.0) for c in comps.values()))
     finite = [r for r in ratios if math.isfinite(r)]
     return {"seeds": len(ratios), "ratio_mean": float(np.mean(finite)) if finite else None,
             "ratio_min": min(finite) if finite else None, "ratio_max": max(finite) if finite else None,
             "infinite_ratios": len(ratios) - len(finite),
+            "per_component_ratio_mean": float(np.mean(per_comp)) if per_comp else None,
             "weight_total": sorted(set(round(w, 6) for w in weight_totals)),
             "signed_shaping_per_step_mean": float(np.mean(signed)) if signed else None,
             "audit_env_steps": sorted(s for s in steps if s is not None), "problems": problems}
@@ -372,13 +404,51 @@ def mechanism(runs_arm: dict, runs_ctrl: dict) -> dict:
     return out
 
 
-def decisions(arm_vs_control: dict, arm_vs_arm: dict, treatment: str, frame_controls, scale_controls) -> dict:
+def arm_consistency(arm: str, runs: dict) -> dict:
+    """run.env values of CONSISTENCY_KEYS across an arm's runs; >1 value = a problem."""
+    values = {}
+    for outer, run in sorted(runs.items()):
+        for k in CONSISTENCY_KEYS:
+            if k in run["run_env"]:
+                values.setdefault(k, {}).setdefault(run["run_env"][k], []).append(outer)
+    problems = []
+    for k, by_value in values.items():
+        if len(by_value) > 1:
+            parts = "; ".join(f"{v or '<empty>'} (" + ", ".join(f"seed{o}" for o in outers) + ")"
+                              for v, outers in by_value.items())
+            problems.append(f"arm {arm} runs disagree on {k}: {parts}")
+    return {"values": {k: sorted(v) for k, v in values.items()}, "problems": problems}
+
+
+def scale_check(shaping: dict, treatment: str, dummy: str) -> dict:
+    """Is the dummy's realized per-component shaping scale within SCALE_TOLERANCE
+    of the treatment's? status: ok | mismatch | unknown (no audit) | no dummy arm."""
+    t = (shaping.get(treatment) or {}).get("per_component_ratio_mean")
+    d = (shaping.get(dummy) or {}).get("per_component_ratio_mean")
+    out = {"rule": f"{dummy} per-component realized scale within a factor {SCALE_TOLERANCE:g} of {treatment}'s "
+                   "(mean over seeds of (sum_k |w_k F_k| per step / K) / |base reward per step|, aux_audit.json)",
+           "tolerance": SCALE_TOLERANCE, "treatment_arm": treatment, "dummy_arm": dummy,
+           "treatment": t, "dummy": d, "ratio": None}
+    if dummy not in shaping:
+        return dict(out, status="no dummy arm")
+    if t is None or d is None or t <= 0:
+        return dict(out, status="unknown", note="no usable aux_audit.json for "
+                    + " and ".join(a for a, v in ((treatment, t), (dummy, d)) if not v))
+    ratio = d / t
+    ok = 1.0 / SCALE_TOLERANCE <= ratio <= SCALE_TOLERANCE
+    return dict(out, ratio=ratio, status="ok" if ok else "mismatch")
+
+
+def decisions(arm_vs_control: dict, arm_vs_arm: dict, treatment: str, frame_controls, scale_controls,
+              scale: dict | None = None) -> dict:
     """Pre-registered decision rules (README.md) on the primary endpoint (AUC).
 
     A comparison passes when its mean paired diff is > 0, the 95% bootstrap CI
     excludes 0 and its p (Holm-adjusted within the family) is < ALPHA. A
     hypothesis has a verdict only when every comparison in it exists and has all
     of its pairs complete; before that ``provisional`` shows where it stands.
+    ``scale`` (scale_check()): unless its status is ok, the dummy comparison of
+    H3 is not evaluable and H3 gets no verdict, provisional or final.
     """
     def passes(comp, p_adj=None):
         if comp is None or comp["auc"]["n"] < 2 or comp["auc"]["ci95"] is None:
@@ -390,23 +460,39 @@ def decisions(arm_vs_control: dict, arm_vs_arm: dict, treatment: str, frame_cont
     def complete(comp):
         return comp is not None and comp["pairs_complete"] == comp["pairs_expected"] and comp["pairs_expected"] > 0
 
-    def family(comps: dict) -> dict:
+    def family(comps: dict, blocked=None) -> dict:
+        blocked = blocked or {}
         adj = holm({c: (v["auc"]["p"] if v else None) for c, v in comps.items()})
         rows = {c: {"p_holm": adj[c], "pass": passes(v, adj[c]), "complete": complete(v),
-                    "missing_arm": v is None} for c, v in comps.items()}
+                    "missing_arm": v is None, "evaluable": c not in blocked,
+                    "note": blocked.get(c)} for c, v in comps.items()}
         provisional = None if not rows or any(r["pass"] is None for r in rows.values()) \
             else all(r["pass"] for r in rows.values())
+        if blocked:
+            provisional = None
         done = bool(rows) and all(r["complete"] for r in rows.values())
         return {"comparisons": rows, "provisional": provisional, "complete": done,
                 "verdict": provisional if done else None}
 
+    blocked = {}
+    if scale is not None and scale.get("dummy_arm") in scale_controls and scale["status"] != "no dummy arm" \
+            and scale["status"] != "ok":
+        blocked[scale["dummy_arm"]] = ("not evaluable (scale mismatch)" if scale["status"] == "mismatch"
+                                       else f"not evaluable (scale unknown: {scale.get('note', 'no audit')})")
     h1 = arm_vs_control.get(treatment)
     h1_pass = passes(h1)
     out = {"alpha": ALPHA, "endpoint": "normalized AUC of eval return (paired diff)",
            "H1_treatment_beats_control": {"arm": treatment, "provisional": h1_pass, "complete": complete(h1),
                                           "verdict": h1_pass if complete(h1) else None},
-           "H2_frames_matter": family({c: arm_vs_arm.get(f"{treatment}:{c}") for c in frame_controls}),
-           "H3_not_velocity_or_scale": family({c: arm_vs_arm.get(f"{treatment}:{c}") for c in scale_controls})}
+           # One library draw per mode: a PASS or a tie is conditional on these
+           # draws, not evidence about the modality on its own (H2-library).
+           "H2_picks_differ_single_draws": dict(
+               family({c: arm_vs_arm.get(f"{treatment}:{c}") for c in frame_controls}),
+               reading="conditional on the single library draw per mode: the p-values reflect RL-seed noise "
+                       "only; a PASS or a tie is not evidence about the modality on its own (see H2-library)"),
+           "H3_not_velocity_or_scale": dict(
+               family({c: arm_vs_arm.get(f"{treatment}:{c}") for c in scale_controls}, blocked),
+               scale_check=scale)}
     v1, v3 = out["H1_treatment_beats_control"]["verdict"], out["H3_not_velocity_or_scale"]["verdict"]
     out["stage3_gate"] = {"library_arm": treatment, "rule": "H1 and H3 both pass, all their runs complete",
                           "passed": None if (v1 is None or v3 is None) else bool(v1 and v3)}
@@ -430,6 +516,108 @@ def sweep_choice(arm_vs_control: dict, prefix: str):
             "values": {arm: comp["auc"]["mean"] for _, arm, comp in rows},
             "chosen_total": best[2] if best else None, "chosen_arm": best[3] if best else None,
             "final": not incomplete, "incomplete_arms": incomplete}
+
+
+def library_mode(arm: str, modes) -> str | None:
+    """The emission mode of a library arm: the mode itself (its pick) or <mode>_s<k> (a replicate)."""
+    if arm in modes:
+        return arm
+    m = REPLICATE_RE.match(arm)
+    return m.group("mode") if m and m.group("mode") in modes else None
+
+
+def library_permutation(xa, xb) -> dict:
+    """Two-sided permutation test of mean(xa) - mean(xb) over library labels.
+
+    Exact over all C(n, n_a) relabelings (random relabelings beyond
+    EXACT_MAX_RELABELINGS). min_attainable_p is the smallest p any labeling
+    could give: with few libraries it can exceed ALPHA, and the test is then
+    descriptive only.
+    """
+    pooled = np.asarray(list(xa) + list(xb), dtype=float)
+    n, na = len(pooled), len(xa)
+    if na == 0 or na == n:
+        return {"p": None, "method": None, "relabelings": 0, "min_attainable_p": None}
+    observed = abs(pooled[:na].mean() - pooled[na:].mean())
+    tol = 1e-9 * max(1.0, float(np.abs(pooled).max()))
+    total = math.comb(n, na)
+    if total <= EXACT_MAX_RELABELINGS:
+        stats = []
+        for idx in itertools.combinations(range(n), na):
+            mask = np.zeros(n, dtype=bool)
+            mask[list(idx)] = True
+            stats.append(abs(pooled[mask].mean() - pooled[~mask].mean()))
+        stats = np.asarray(stats)
+        p = float(np.mean(stats >= observed - tol))
+        min_p = float(np.mean(stats >= stats.max() - tol))
+        return {"p": p, "method": "exact", "relabelings": total, "min_attainable_p": min_p}
+    rng = np.random.default_rng(RNG_SEED)
+    hits = 0
+    for _ in range(N_SIGNFLIP_MC):
+        perm = rng.permutation(n)
+        hits += abs(pooled[perm[:na]].mean() - pooled[perm[na:]].mean()) >= observed - tol
+    return {"p": (hits + 1) / (N_SIGNFLIP_MC + 1), "method": f"monte-carlo ({N_SIGNFLIP_MC})",
+            "relabelings": total, "min_attainable_p": 1.0 / total}
+
+
+def h2_library(arms: dict, control: str, des: dict, treatment: str, frame_controls, contrasts) -> dict:
+    """H2-library (exploratory, not gating): library draws as the unit.
+
+    Every library arm (the picks of the treatment and frame-control modes, and
+    their <mode>_s<k> replicates) on the first outer seed (the one replicates
+    run on), against the control with the usual pairing: one number per
+    library, the mean paired AUC diff over its seeds. For the treatment vs each
+    contrast mode: difference of the library means, SD across draws within each
+    mode, and library_permutation(). Only libraries with all pairs complete
+    enter the contrast.
+    """
+    modes = [treatment] + [m for m in frame_controls if m != treatment]
+    outers = des["outer_seeds"][:1]
+    sub = dict(des, keys=[k for k in des["keys"] if k[0] in outers])
+    libraries = {}
+    for arm in sorted(arms):
+        mode = library_mode(arm, modes)
+        if arm == control or mode is None:
+            continue
+        c = compare(arms[arm], arms[control], sub, arm, control)
+        lib = next((r["run_env"].get("LIBRARY") for r in arms[arm].values() if r["run_env"].get("LIBRARY")), None)
+        libraries[arm] = {"mode": mode, "replicate": arm != mode,
+                          "library": os.path.basename(lib) if lib else None,
+                          "n": c["auc"]["n"], "pairs_expected": c["pairs_expected"],
+                          "complete": c["pairs_complete"] == c["pairs_expected"] and c["pairs_expected"] > 0,
+                          "mean_auc_diff": c["auc"]["mean"]}
+    out = {"status": "exploratory, not gating", "outer_seeds": outers, "libraries": libraries, "contrasts": {}}
+    for other in contrasts:
+        if other == treatment or other not in modes:
+            continue
+        groups, excluded = {}, []
+        for m in (treatment, other):
+            groups[m] = []
+            for arm, row in libraries.items():
+                if row["mode"] != m:
+                    continue
+                if row["complete"] and row["mean_auc_diff"] is not None:
+                    groups[m].append((arm, row["mean_auc_diff"]))
+                else:
+                    excluded.append(arm)
+        xa, xb = [v for _, v in groups[treatment]], [v for _, v in groups[other]]
+        perm = library_permutation(xa, xb)
+        if perm["p"] is None:
+            note = "needs at least one complete library per mode"
+        elif perm["min_attainable_p"] is not None and perm["min_attainable_p"] >= ALPHA:
+            note = (f"descriptive only: with {len(xa)} vs {len(xb)} libraries the smallest attainable p is "
+                    f"{perm['min_attainable_p']:.3f} >= {ALPHA}; underpowered by design")
+        else:
+            note = "exploratory, not gating"
+        out["contrasts"][f"{treatment}_vs_{other}"] = {
+            "libraries": {treatment: [a for a, _ in groups[treatment]], other: [a for a, _ in groups[other]]},
+            "n": [len(xa), len(xb)],
+            "mean": {treatment: float(np.mean(xa)) if xa else None, other: float(np.mean(xb)) if xb else None},
+            "sd_across_draws": {treatment: float(np.std(xa, ddof=1)) if len(xa) > 1 else None,
+                                other: float(np.std(xb, ddof=1)) if len(xb) > 1 else None},
+            "difference": float(np.mean(xa) - np.mean(xb)) if xa and xb else None,
+            "permutation": perm, "excluded_incomplete": excluded, "note": note}
+    return out
 
 
 # --------------------------------------------------------------------------- #
@@ -467,13 +655,18 @@ def write_report(res: dict, out_dir: str) -> None:
          f"Settings seen: " + ", ".join(f"{k}={'/'.join(v)}" for k, v in des["settings"].items()) + ".", ""]
     for note in des["notes"]:
         L.append(f"**DESIGN WARNING**: {note}")
-    L += ["## Completeness", "", "| arm | runs | DONE | complete pairs vs control | problems |", "|---|---|---|---|---|"]
+    L += ["## Completeness", "",
+          "WEIGHTS from each run's run.env; runs of one arm that disagree on WEIGHTS, LIB_SHA, AUX_MODE or "
+          "MAX_STEPS are listed as problems. Replicate arms (library draws) run on the first outer seed only.", "",
+          "| arm | WEIGHTS | runs | DONE | complete pairs vs control | problems |", "|---|---|---|---|---|---|"]
     for arm, info in res["arms"].items():
         comp = res["vs_control"].get(arm)
         pairs = f"{comp['pairs_complete']}/{comp['pairs_expected']}" if comp else "-"
         probs = info["problems"] + ([f"{len(comp['incomplete'])} incomplete pairs, e.g. {comp['incomplete'][0]['what']}"]
                                     if comp and comp["incomplete"] else [])
-        L.append(f"| {arm} | {info['runs']} | {info['done']} | {pairs} | {'; '.join(probs) or 'ok'} |")
+        weights = " / ".join(f"`{w}`" if w else "none" for w in info["weights"]) or "n/a"
+        name = f"{arm} (replicate)" if info.get("replicate") else arm
+        L.append(f"| {name} | {weights} | {info['runs']} | {info['done']} | {pairs} | {'; '.join(probs) or 'ok'} |")
     L += ["", "Statistics below use complete pairs only; n is the number of (outer, seed) pairs.", "",
           "## Arms vs control", "",
           "AUC = mean eval return over training (normalized trapezoid). Cells: mean diff [95% bootstrap CI] | dz | "
@@ -498,13 +691,24 @@ def write_report(res: dict, out_dir: str) -> None:
         h1 = d["H1_treatment_beats_control"]
         L.append(f"- H1 {h1['arm']} beats control: **{_verdict(h1['verdict'])}**"
                  + ("" if h1["complete"] else f" (runs incomplete; provisional: {_verdict(h1['provisional'])})"))
-        for key, label in (("H2_frames_matter", "H2 frames matter"), ("H3_not_velocity_or_scale", "H3 not velocity / scale")):
+        for key, label in (("H2_picks_differ_single_draws", "H2 the picks differ (single library draws)"),
+                           ("H3_not_velocity_or_scale", "H3 not velocity / scale")):
             fam = d[key]
             parts = ", ".join(f"vs {c}: " + ("arm missing" if v["missing_arm"] else
-                                            f"{_verdict(v['pass'])} (p_holm {_p(v['p_holm'])})")
+                                            f"{_verdict(v['pass'])} (p_holm {_p(v['p_holm'])})"
+                                            + (f", {v['note']}" if v.get("note") else ""))
                               for c, v in fam["comparisons"].items())
+            undecided = [v["note"] for v in fam["comparisons"].values() if not v.get("evaluable", True)]
             L.append(f"- {label}: **{_verdict(fam['verdict'])}** ({parts})"
-                     + ("" if fam["complete"] else f"; incomplete, provisional: {_verdict(fam['provisional'])}"))
+                     + (f"; not decided: {'; '.join(undecided)}" if undecided else
+                        "" if fam["complete"] else f"; incomplete, provisional: {_verdict(fam['provisional'])}"))
+            if fam.get("reading"):
+                L.append(f"  - Reading: {fam['reading']}.")
+        sc = res.get("scale_check")
+        if sc:
+            L.append(f"- H3 dummy scale check ({sc['rule']}): **{sc['status']}**; per-component scale "
+                     f"{sc['treatment_arm']} {_f(sc['treatment'], 4)}, {sc['dummy_arm']} {_f(sc['dummy'], 4)}, "
+                     f"ratio {_f(sc['ratio'], 2)} (tolerance x{_f(sc['tolerance'], 1)})")
         g = d["stage3_gate"]
         L.append(f"- Stage 3 gate ({g['rule']}): **{_verdict(g['passed'])}**")
     if res["vs_arm"]:
@@ -517,6 +721,25 @@ def write_report(res: dict, out_dir: str) -> None:
     if res["skipped_comparisons"]:
         L.append("")
         L.append("Comparisons not run (arm missing): " + ", ".join(res["skipped_comparisons"]))
+    if res.get("h2_library"):
+        h = res["h2_library"]
+        L += ["", "## H2-library (exploratory, not gating)", "",
+              "H2 above compares one library draw per mode, so its p-values only reflect RL-seed noise. Here the "
+              "library is the unit: each library arm's mean paired AUC diff vs control over its seeds, on outer "
+              f"seed(s) {h['outer_seeds']} (where the replicates run).", "",
+              "| library arm | mode | library file | pairs | mean AUC diff vs control |", "|---|---|---|---|---|"]
+        for arm, r in h["libraries"].items():
+            L.append(f"| {arm}{' (replicate)' if r['replicate'] else ' (pick)'} | {r['mode']} | {r['library'] or 'n/a'} | "
+                     f"{r['n']}/{r['pairs_expected']} | {_f(r['mean_auc_diff'])} |")
+        for name, c in h["contrasts"].items():
+            a, b = list(c["mean"])
+            perm = c["permutation"]
+            L += ["", f"- {name}: library means {a} {_f(c['mean'][a])} (n={c['n'][0]}, SD across draws "
+                      f"{_f(c['sd_across_draws'][a])}) vs {b} {_f(c['mean'][b])} (n={c['n'][1]}, SD "
+                      f"{_f(c['sd_across_draws'][b])}); difference {_f(c['difference'])}; permutation p "
+                      f"{_p(perm['p'])} ({perm['method'] or 'n/a'}, {perm['relabelings']} relabelings, smallest "
+                      f"attainable p {_p(perm['min_attainable_p'])}). {c['note']}."
+                  + (f" Left out (incomplete): {', '.join(c['excluded_incomplete'])}." if c["excluded_incomplete"] else "")]
     L += ["", "## AUC diff vs control by outer seed", "", "| arm | " + " | ".join(f"seed{o}" for o in des["outer_seeds"]) + " |",
           "|---|" + "---|" * len(des["outer_seeds"])]
     for arm, c in res["vs_control"].items():
@@ -527,9 +750,12 @@ def write_report(res: dict, out_dir: str) -> None:
         L.append(f"| {arm} | " + " | ".join(cells) + " |")
     L += ["", "## Shaping scale (aux_audit.json)", "",
           "Ratio = sum_k |w_k F_k| per step / |base reward per step|, per seed, over the steps since the run's last (re)start.", "",
-          "| arm | seeds | ratio mean | min | max | weight total | signed shaping/step | problems |", "|---|---|---|---|---|---|---|---|"]
+          "Per component = that ratio / K (K = the library's components): the scale of one component.", "",
+          "| arm | seeds | ratio mean | min | max | per component | weight total | signed shaping/step | problems |",
+          "|---|---|---|---|---|---|---|---|---|"]
     for arm, s in res["shaping"].items():
         L.append(f"| {arm} | {s['seeds']} | {_f(s['ratio_mean'], 3)} | {_f(s['ratio_min'], 3)} | {_f(s['ratio_max'], 3)} | "
+                 f"{_f(s['per_component_ratio_mean'], 4)} | "
                  f"{', '.join(_f(w, 3) for w in s['weight_total']) or '-'} | {_f(s['signed_shaping_per_step_mean'], 4)} | "
                  f"{'; '.join(s['problems']) or 'ok'} |")
     L += ["", "## Mechanism (probe.json): component means on unshaped rollouts, arm - control", ""]
@@ -623,8 +849,14 @@ def plot_curves(arms: dict, des: dict, out_path: str, control: str) -> bool:
 # --------------------------------------------------------------------------- #
 # Main
 # --------------------------------------------------------------------------- #
+def is_replicate(arm: str, treatment: str, frame_controls) -> bool:
+    """A library replicate arm (<mode>_s<k>): by design on the first outer seed only."""
+    mode = library_mode(arm, [treatment] + list(frame_controls))
+    return mode is not None and arm != mode
+
+
 def analyze(stage_root: str, control: str, comparisons, treatment: str, frame_controls, scale_controls,
-            sweep_prefix: str) -> tuple:
+            sweep_prefix: str, dummy: str = "dummy") -> tuple:
     arms = discover(stage_root)
     if control not in arms:
         raise SystemExit(f"control arm {control!r} not found under {stage_root} (arms: {sorted(arms)})")
@@ -636,14 +868,22 @@ def analyze(stage_root: str, control: str, comparisons, treatment: str, frame_co
            "design": {**des, "keys": [list(k) for k in des["keys"]]}, "arms": {}, "vs_control": {},
            "vs_arm": {}, "skipped_comparisons": [], "shaping": {}, "mechanism": {}}
     for arm, runs in arms.items():
-        problems = [f"missing seed{o}" for o in des["outer_seeds"] if o not in runs]
+        # Library replicates run on the first outer seed only (launch_stage2b.sh).
+        replicate = is_replicate(arm, treatment, frame_controls)
+        outers = des["outer_seeds"][:1] if replicate else des["outer_seeds"]
+        arm_des = dict(des, keys=[k for k in des["keys"] if k[0] in outers]) if replicate else des
+        consistency = arm_consistency(arm, runs)
+        problems = list(consistency["problems"]) + [f"missing seed{o}" for o in outers if o not in runs]
         for o, r in sorted(runs.items()):
             problems += [f"seed{o}: {p}" for p in r["problems"]] + [f"seed{o}: {w}" for w in r["warnings"]]
         res["arms"][arm] = {"runs": len(runs), "done": sum(r["done"] for r in runs.values()),
+                            "replicate": replicate, "expected_outer_seeds": outers,
+                            "weights": consistency["values"].get("WEIGHTS", []),
+                            "settings": consistency["values"],
                             "problems": problems, "dirs": [r["dir"] for _, r in sorted(runs.items())]}
         res["shaping"][arm] = shaping_scale(runs, arm == control)
         if arm != control:
-            res["vs_control"][arm] = compare(runs, arms[control], des, arm, control)
+            res["vs_control"][arm] = compare(runs, arms[control], arm_des, arm, control)
             res["mechanism"][arm] = mechanism(runs, arms[control])
     for spec in comparisons:
         a, _, b = spec.partition(":")
@@ -652,7 +892,10 @@ def analyze(stage_root: str, control: str, comparisons, treatment: str, frame_co
         else:
             res["skipped_comparisons"].append(spec)
     if treatment in arms:
-        res["decisions"] = decisions(res["vs_control"], res["vs_arm"], treatment, frame_controls, scale_controls)
+        res["scale_check"] = scale_check(res["shaping"], treatment, dummy)
+        res["decisions"] = decisions(res["vs_control"], res["vs_arm"], treatment, frame_controls, scale_controls,
+                                     res["scale_check"])
+        res["h2_library"] = h2_library(arms, control, des, treatment, frame_controls, LIBRARY_CONTRASTS)
     res["sweep"] = sweep_choice(res["vs_control"], sweep_prefix) if sweep_prefix else None
     return res, arms, des
 
@@ -666,17 +909,20 @@ def main(argv=None) -> int:
     p.add_argument("--treatment", default="visual")
     p.add_argument("--frame-controls", default="blank,shuffled,text")
     p.add_argument("--scale-controls", default="velocity,dummy")
+    p.add_argument("--dummy", default="dummy", help="the scale-matched noise arm whose realized scale H3 checks")
     p.add_argument("--sweep-prefix", default="hand_t", help="Stage 2a arms <prefix><TOTAL>; empty = off")
     p.add_argument("--out-dir", default=None, help="default: the stage root")
     args = p.parse_args(argv)
     split = lambda s: [x.strip() for x in s.split(",") if x.strip()]  # noqa: E731
 
     res, arms, des = analyze(args.stage_root, args.control, split(args.compare), args.treatment,
-                             split(args.frame_controls), split(args.scale_controls), args.sweep_prefix)
+                             split(args.frame_controls), split(args.scale_controls), args.sweep_prefix, args.dummy)
     out_dir = args.out_dir or args.stage_root
     os.makedirs(out_dir, exist_ok=True)
     write_report(res, out_dir)
-    plotted = plot_curves(arms, des, os.path.join(out_dir, "learning_curves.png"), args.control)
+    # Replicate arms are in the tables and H2-library, not in the figure.
+    plotted = plot_curves({a: r for a, r in arms.items() if not res["arms"][a]["replicate"]}, des,
+                          os.path.join(out_dir, "learning_curves.png"), args.control)
 
     for arm, c in res["vs_control"].items():
         st = c["auc"]
@@ -691,6 +937,12 @@ def main(argv=None) -> int:
         print(f"[screen] sweep: chosen TOTAL={_f(s['chosen_total'], 4)} ({s['chosen_arm']})"
               + ("" if s["final"] else " PROVISIONAL (incomplete arms)"))
     if res.get("decisions"):
+        sc = res["scale_check"]
+        print(f"[screen] dummy scale check: {sc['status']}" + (f" (dummy/treatment per-component ratio "
+              f"{sc['ratio']:.2f}, tolerance x{SCALE_TOLERANCE:g})" if sc["ratio"] is not None else ""))
+        for name, c in res["h2_library"]["contrasts"].items():
+            print(f"[screen] H2-library {name} (exploratory): libraries {c['n'][0]} vs {c['n'][1]}, "
+                  f"diff of library means {_f(c['difference'])}, p {_p(c['permutation']['p'])}; {c['note']}")
         g = res["decisions"]["stage3_gate"]
         print(f"[screen] stage 3 gate: {_verdict(g['passed'])}")
     print(f"[screen] wrote {os.path.join(out_dir, 'report.md')}, report.json"

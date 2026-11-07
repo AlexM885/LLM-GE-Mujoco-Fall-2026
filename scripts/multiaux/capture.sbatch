@@ -4,12 +4,13 @@
 # out seed 0 of its trained actor on the plain Walker2d-v5 env and write frames,
 # telemetry.json, states.npz and manifest.json to
 # $MULTIAUX_ROOT/stage1/captures/<gene_id> (sota/XQC/capture_xqc_rollout.py).
-# GPU node only for EGL rendering.
+# GPU node only for EGL rendering, which needs the NVIDIA driver: -C nvidia-gpu
+# (every NVIDIA type; AMD nodes have no NVIDIA EGL and JAX here is CUDA-only).
 #
 #SBATCH --job-name=ma-capture
 #SBATCH -p ice-gpu
 #SBATCH --gres=gpu:1
-#SBATCH -C "gpu-h200|gpu-h100|gpu-a100|gpu-l40s"
+#SBATCH -C nvidia-gpu
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=32G
 #SBATCH --time=01:00:00

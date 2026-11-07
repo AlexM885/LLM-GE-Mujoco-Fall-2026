@@ -22,6 +22,10 @@ between modes
 picks
   the library each mode contributes to Stage 2, by the pre-registered rule
   PICK_RULE below. launch_stage2b.sh reads report.json["picks"].
+replicates
+  per mode, the other usable libraries in sample-index order (REPLICATE_RULE):
+  the extra library draws Stage 2b trains for visual and text
+  (launch_stage2b.sh EXTRA_DRAWS reads report.json["replicates"]).
 
 Usable means the file loads as a PBRS library with the exact loader the training
 env uses (xqc/envs/multi_aux.py: load as state-only components) and the emitter
@@ -69,6 +73,8 @@ COMPARISONS = (("visual", "text"), ("visual", "blank"))
 COPY_FLAGS = ("matches_hand", "matches_legacy_example")
 PICK_RULE = ("each mode contributes its sample 0 if usable, else its lowest-index usable "
              "sample; copy flags and similarity do not enter the rule")
+REPLICATE_RULE = ("the mode's usable samples other than its pick, in sample-index order; "
+                  "Stage 2b trains the first EXTRA_DRAWS of them")
 FILENAME_RE = re.compile(r"^library_(?P<mode>[a-z]+)[_-](?:s|sample)?(?P<sample>\d+)\.json$")
 COMPONENT_PREFIX_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}:\s+")
 SIGNATURE_RE = re.compile(r"^\s*def\s+aux_reward\s*\([^)]*\)\s*:", re.MULTILINE)
@@ -464,6 +470,20 @@ def pick_libraries(samples: list, modes) -> dict:
     return picks
 
 
+def replicate_libraries(samples: list, modes, picks: dict) -> dict:
+    """Per mode, the usable samples other than the pick, ordered by sample index."""
+    out = {}
+    for mode in modes:
+        pick = picks.get(mode)
+        mine = sorted((s for s in samples if s["mode"] == mode and s["usable"]), key=lambda s: s["sample"])
+        out[mode] = [{"sample": s["sample"], "path": s["path"], "file": s["file"],
+                      "n_components": s["n_components"],
+                      "components": [c["name"] for c in s["components"] if c["in_library"]],
+                      "copy_flags": s["copy_flags"]}
+                     for s in mine if pick is None or s["sample"] != pick["sample"]]
+    return out
+
+
 def _summary(values):
     if not values:
         return {"mean": None, "min": None, "max": None}
@@ -529,8 +549,11 @@ def analyze(samples: list, modes, obs_dim: int, permutations: int, seed: int) ->
         # Components of one library are distinct by design; compare across samples only.
         sims = [jaccard(ta, tb) for (sa, ta), (sb, tb) in pairs if ma_ != mb or sa != sb]
         similarity[f"{ma_}|{mb}"] = {"mean": float(np.mean(sims)) if sims else None, "pairs": len(sims)}
+    picks = pick_libraries(samples, modes)
     return {"modes": per_mode, "comparisons": comparisons, "similarity": similarity,
-            "picks": pick_libraries(samples, modes), "pick_rule": PICK_RULE, "all_modes": all_modes}
+            "picks": picks, "pick_rule": PICK_RULE,
+            "replicates": replicate_libraries(samples, modes, picks), "replicate_rule": REPLICATE_RULE,
+            "all_modes": all_modes}
 
 
 # --------------------------------------------------------------------------- #
@@ -575,6 +598,11 @@ def write_report(result: dict, samples: list, out_dir: str, obs_dim: int, librar
             lines.append(f"- **{m}**: sample {p['sample']} (`{p['file']}`, {p['n_components']} components: "
                          f"{', '.join(map(str, p['components']))}); {p['why']}"
                          + (f"; FLAGGED {', '.join(flagged)}" if flagged else ""))
+    lines += ["", f"## Replicate draws (Stage 2b EXTRA_DRAWS): {REPLICATE_RULE}", ""]
+    for m in modes:
+        reps = result["replicates"].get(m)
+        if reps is not None:
+            lines.append(f"- {m}: " + (", ".join(f"sample {r['sample']} (`{r['file']}`)" for r in reps) or "none"))
     lines += ["", "## Obs-index usage (components reading each index)", "",
               "| index | name | " + " | ".join(modes) + " |", "|---|---|" + "---|" * len(modes)]
     for i in range(obs_dim):

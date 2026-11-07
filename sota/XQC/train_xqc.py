@@ -220,6 +220,13 @@ def main(cfg: DictConfig):
                 agent=agent, replay_buffer=replay_buffer,
                 reward_normalizer=reward_normalizer, env=env,
             )
+            # PBRS keeps Phi(s) of the current state; the envs were reset before
+            # the simulator state was restored, so recompute it from the restored state.
+            from xqc.envs.multi_aux import MultiAuxRewardWrapper
+            for idx, e in enumerate(env.envs):
+                w = find_aux_wrapper(e)
+                if isinstance(w, MultiAuxRewardWrapper):
+                    w.resync(observations[idx][: env.obs_dims[idx]])
             loop = state["loop"]
             start_step = loop["i"] + 1
             update_count = loop["update_count"]

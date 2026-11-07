@@ -285,6 +285,9 @@ STEPS_PER_GENE = GENE_TIMESTEPS[SEED] * GENE_TRAIN_SEEDS[SEED]
 #: Variables the trainers read to shape a gene's training reward.
 _AUX_CACHE, _AUX_LAM = "LLMGE_AUX_REWARD_CACHE", "LLMGE_AUX_REWARD_LAM"
 _AUX_LIBRARY, _AUX_WEIGHTS, _AUX_MODE = "LLMGE_AUX_LIBRARY", "LLMGE_AUX_WEIGHTS", "LLMGE_AUX_MODE"
+#: PBRS discount override (multi_aux.py). Never set by a run: every gene uses
+#: the learner's own discount, so a stray value is always cleared.
+_AUX_GAMMA = "LLMGE_AUX_GAMMA"
 
 
 def aux_reward_env(aux_reward_file=None):
@@ -297,8 +300,8 @@ def aux_reward_env(aux_reward_file=None):
     them are cleared, so a stray value in the environment never shapes a gene.
     """
     if MULTI_AUX:
-        return {_AUX_LIBRARY: AUX_LIBRARY, _AUX_MODE: AUX_MODE}, [_AUX_CACHE, _AUX_LAM, _AUX_WEIGHTS]
-    clear = [_AUX_LIBRARY, _AUX_WEIGHTS, _AUX_MODE]
+        return {_AUX_LIBRARY: AUX_LIBRARY, _AUX_MODE: AUX_MODE}, [_AUX_CACHE, _AUX_LAM, _AUX_WEIGHTS, _AUX_GAMMA]
+    clear = [_AUX_LIBRARY, _AUX_WEIGHTS, _AUX_MODE, _AUX_GAMMA]
     if USE_VLM and aux_reward_file:
         if VLM_AUX_LAM:
             return {_AUX_CACHE: aux_reward_file, _AUX_LAM: VLM_AUX_LAM}, clear

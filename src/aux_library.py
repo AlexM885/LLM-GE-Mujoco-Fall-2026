@@ -655,10 +655,20 @@ def parse_components(text: str) -> list:
     start = cleaned.find("{")
     if start == -1:
         raise ValueError(f"no JSON object in response: {text[:200]!r}")
+    decoder = json.JSONDecoder(strict=False)
     try:  # raw_decode: trailing prose after the object is ignored
-        obj, _ = json.JSONDecoder(strict=False).raw_decode(cleaned[start:])
+        obj, _ = decoder.raw_decode(cleaned[start:])
     except json.JSONDecodeError as exc:
-        raise ValueError(f"invalid JSON: {exc}") from exc
+        # Models sometimes escape a single quote inside a JSON string (\'), which
+        # is never valid JSON but is unambiguous; one retry with it unescaped
+        # saves the sample instead of losing all of its components.
+        repaired = cleaned[start:].replace("\\'", "'")
+        if repaired == cleaned[start:]:
+            raise ValueError(f"invalid JSON: {exc}") from exc
+        try:
+            obj, _ = decoder.raw_decode(repaired)
+        except json.JSONDecodeError:
+            raise ValueError(f"invalid JSON: {exc}") from exc
     comps = obj.get("components") if isinstance(obj, dict) else None
     if not isinstance(comps, list):
         raise ValueError('JSON object has no "components" list')

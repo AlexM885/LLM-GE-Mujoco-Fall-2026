@@ -20,7 +20,7 @@ merely staying in a good state earns nothing, and the shaping does not change
 which policy is optimal. It only changes how quickly good behaviour is found.
 The weights w_k >= 0 are tuned separately by an evolutionary search, so do not
 scale a component yourself; make each one use the [0, 1] range across the
-states the walker actually visits. Values outside [0, 1] are clipped during
+states the walker actually visits. Training clips values into [-1, 1], so values outside [0, 1] distort the shaping; keep them in [0, 1] during
 training.
 
 WHAT IS BEING OPTIMISED

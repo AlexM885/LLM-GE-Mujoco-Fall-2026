@@ -10,7 +10,14 @@
 #   visual     Stage 1 pick of the visual mode           WEIGHTS=equal:TOTAL
 #   blank, shuffled, text   Stage 1 picks of those modes WEIGHTS=equal:TOTAL
 #   velocity   velocity_walker2d.json (forward speed only)
-#   dummy      dummy_walker2d.json (task-irrelevant, same range)
+#   dummy      dummy_walker2d.json (task-irrelevant, same range, scale-matched)
+# plus library replicates (H2-library, exploratory): EXTRA_DRAWS (2) more Stage 1
+# libraries of each of visual and text, the next usable samples by index after
+# the pick (report.json "replicates"), as arms <mode>_s<k> (k = the library's
+# sample index, so visual_s1 trains library_visual_s1.json), WEIGHTS=equal:TOTAL,
+# on the FIRST outer seed only. One library draw per mode cannot say whether a
+# difference between modes is the modality or that draw; the replicates give
+# the between-draw spread. EXTRA_DRAWS=0 turns them off.
 # Libraries split TOTAL equally over their components (equal:TOTAL), so every
 # library arm carries the same total shaping weight. The single-component
 # controls would then put all of TOTAL on one component, K_hand times the
@@ -20,7 +27,8 @@
 # hand library's own forward_speed term at the same scale and "dummy" is
 # scale-matched noise. SINGLE_COMPONENT_WEIGHT=total gives them equal:TOTAL.
 #
-# Environment: OUTER_SEEDS ("10 20"; disjoint from Stage 2a's seed 0, which chose TOTAL), ARMS (all of the above), PICKS_REPORT
+# Environment: OUTER_SEEDS ("10 20"; disjoint from Stage 2a's seed 0, which chose TOTAL), ARMS (all of the above),
+#   EXTRA_DRAWS (2; replicates for visual / text when that arm is in ARMS), PICKS_REPORT
 #   ($MULTIAUX_ROOT/stage1/libraries/report.json), SKIP_MISSING_PICKS=1 (skip a
 #   mode without a usable library instead of failing), NUM_SEEDS (10), MAX_STEPS
 #   (300000), EVAL_INTERVAL (25000), MODE (pbrs), RESUBMITS_LEFT (3),
@@ -50,8 +58,12 @@ MAX_STEPS="${MAX_STEPS:-300000}"
 EVAL_INTERVAL="${EVAL_INTERVAL:-25000}"
 MODE="${MODE:-pbrs}"
 RESUBMITS_LEFT="${RESUBMITS_LEFT:-3}"
+EXTRA_DRAWS="${EXTRA_DRAWS:-2}"
 export DRY_RUN NUM_SEEDS MAX_STEPS EVAL_INTERVAL MODE RESUBMITS_LEFT
 ma_is_uint "$NUM_SEEDS" || ma_die "NUM_SEEDS must be an integer"
+ma_is_uint "$EXTRA_DRAWS" || ma_die "EXTRA_DRAWS must be a non-negative integer"
+read -r FIRST_OUTER _ <<< "$OUTER_SEEDS"
+[ -n "${FIRST_OUTER:-}" ] || ma_die "OUTER_SEEDS is empty"
 for o in $OUTER_SEEDS; do
     ma_is_uint "$o" && [ $(( o % NUM_SEEDS )) -eq 0 ] \
         || ma_die "outer seed $o must be a multiple of NUM_SEEDS=$NUM_SEEDS (inner seeds are outer + i)"
@@ -68,6 +80,22 @@ pick_path() {  # mode -> library path from the Stage 1 report, or empty
 import json, sys
 pick = (json.load(open(sys.argv[1])).get("picks") or {}).get(sys.argv[2])
 print(pick["path"] if pick else "")
+PY
+}
+
+replicates() {  # mode n -> "<sample> <path>" lines: the first n replicate libraries
+    python3 - "$PICKS_REPORT" "$1" "$2" <<'PY'
+import json, sys
+rep = json.load(open(sys.argv[1]))
+mode, n = sys.argv[2], int(sys.argv[3])
+reps = (rep.get("replicates") or {}).get(mode)
+if reps is None:  # a report from before analyze_libraries.py listed replicates
+    pick = (rep.get("picks") or {}).get(mode) or {}
+    reps = sorted((s for s in rep.get("samples") or []
+                   if s.get("mode") == mode and s.get("usable") and s.get("sample") != pick.get("sample")),
+                  key=lambda s: s["sample"])
+for r in reps[:n]:
+    print(r["sample"], r["path"])
 PY
 }
 
@@ -97,8 +125,25 @@ for arm in $ARMS; do
     esac
 done
 
+# Library replicates of visual and text (first outer seed only).
+REP_ARMS=()
+if [ "$EXTRA_DRAWS" -gt 0 ]; then
+    for mode in visual text; do
+        [[ " $ARMS " == *" $mode "* ]] && [ -n "${LIB[$mode]+set}" ] || continue
+        n=0
+        while read -r sample path; do
+            [ -n "${sample:-}" ] || continue
+            arm="${mode}_s${sample}"
+            ma_is_name "$arm" || ma_die "bad replicate arm name $arm"
+            LIB[$arm]="$path"; WEIGHT[$arm]="equal:$TOTAL"; REP_ARMS+=("$arm"); n=$(( n + 1 ))
+        done < <(replicates "$mode" "$EXTRA_DRAWS")
+        [ "$n" -ge "$EXTRA_DRAWS" ] \
+            || echo "WARNING: Stage 1 has only $n usable $mode libraries besides the pick (EXTRA_DRAWS=$EXTRA_DRAWS)" >&2
+    done
+fi
+
 mkdir -p "$MULTIAUX_ROOT/$STAGE"
-[ "$DRY_RUN" = 1 ] || echo "# $(date '+%F %T') launch_stage2b commit $(git -C "$MULTIAUX_REPO" rev-parse --short HEAD) TOTAL=$TOTAL outer=[$OUTER_SEEDS] single_component_weight=$SINGLE_COMPONENT_WEIGHT K_hand=$K_HAND steps=$MAX_STEPS" >> "$MULTIAUX_ROOT/$STAGE/jobs.txt"
+[ "$DRY_RUN" = 1 ] || echo "# $(date '+%F %T') launch_stage2b commit $(git -C "$MULTIAUX_REPO" rev-parse --short HEAD) TOTAL=$TOTAL outer=[$OUTER_SEEDS] single_component_weight=$SINGLE_COMPONENT_WEIGHT K_hand=$K_HAND steps=$MAX_STEPS extra_draws=$EXTRA_DRAWS replicates=[${REP_ARMS[*]:-}] on outer $FIRST_OUTER" >> "$MULTIAUX_ROOT/$STAGE/jobs.txt"
 echo "[stage2b] TOTAL=$TOTAL (hand per-component weight $PER_COMPONENT), outer seeds $OUTER_SEEDS"
 for outer in $OUTER_SEEDS; do
     for arm in $ARMS; do
@@ -106,6 +151,12 @@ for outer in $OUTER_SEEDS; do
         ma_submit_arm "$STAGE" "$arm" "$outer" "${LIB[$arm]}" "${WEIGHT[$arm]}"
     done
 done
+if [ "${#REP_ARMS[@]}" -gt 0 ]; then
+    echo "[stage2b] library replicates (H2-library, exploratory) on outer seed $FIRST_OUTER: ${REP_ARMS[*]}"
+    for arm in "${REP_ARMS[@]}"; do
+        ma_submit_arm "$STAGE" "$arm" "$FIRST_OUTER" "${LIB[$arm]}" "${WEIGHT[$arm]}"
+    done
+fi
 echo "[stage2b] runs under $MULTIAUX_ROOT/$STAGE; when DONE:"
 echo "  STAGE_ROOT=$MULTIAUX_ROOT/$STAGE sbatch scripts/multiaux/probe.sbatch"
 echo "  python scripts/multiaux/analyze_screen.py --stage-root $MULTIAUX_ROOT/$STAGE --control control"

@@ -324,3 +324,30 @@ def test_components_cannot_modify_learner_observation():
     out = ma.evaluate_components([mutate], original, np.zeros(1), info)
     assert out.tolist() == [0.5] and seen == [False]
     assert original.tolist() == [1.0, 2.0] and info == {"x_position": 3.0}
+
+
+def test_failed_component_counts_as_zero_potential_and_telescopes():
+    # Component fails (NaN) on odd steps: Phi treated as 0 there, so the
+    # undiscounted episode sum of F still telescopes to -Phi(s_0).
+    body = "float(obs[0]) + 0.3 if obs[0] * 10 % 2 < 1 else float(np.log(-1.0))"
+    w = _wrapper(ScriptedEnv(length=6, terminate=True), body, weight=1.0, gamma=1.0)
+    w.reset()
+    total = sum(w.step(np.zeros(1))[1] - 1.0 for _ in range(6))
+    assert total == pytest.approx(-0.3)
+
+
+def test_resync_recomputes_potential_from_given_state():
+    w = _wrapper(ScriptedEnv(length=5), "float(obs[0])", weight=1.0, gamma=1.0)
+    w.reset()
+    w.resync(np.array([0.4, 0.0], dtype=np.float32), {"x_position": 0.0})
+    # Next transition: Phi(s')=0.1 (t=1), prev must be the resynced 0.4.
+    assert w.step(np.zeros(1))[1] == pytest.approx(1.0 + (0.1 - 0.4))
+
+
+def test_late_alarm_never_escapes_evaluate_components():
+    # Arm a timer that fires right as components finish; nothing may escape.
+    for _ in range(50):
+        out = ma.evaluate_components([lambda o, a, i: 0.1] * 3, np.zeros(2), None, {},
+                                     timeout_sec=1e-4)
+        assert out.shape == (3,)
+    time.sleep(0.01)

@@ -10,10 +10,12 @@
 # RUN_NAME is a directory of the repo checkout ($MULTIAUX_REPO/RUN_NAME), as for
 # every scripts/llmge_chain.sh run. This script
 #   1. checks the Stage 2b gate (report.json decisions.stage3_gate.passed)
-#   2. freezes LIBRARY as RUN/aux_library.json (a relaunch must use the same one)
-#   3. writes the seed gene with src/make_multiaux_seed.py: equal weights summing
+#   2. refuses while any job id in RUN/chain_jobs.txt is still queued or running
+#      (a relaunch would start a second chain on the same run; finished ids are fine)
+#   3. freezes LIBRARY as RUN/aux_library.json (a relaunch must use the same one)
+#   4. writes the seed gene with src/make_multiaux_seed.py: equal weights summing
 #      to TOTAL, i.e. the Stage 2 setting the gene starts from
-#   4. exports the run options and calls scripts/llmge_chain.sh
+#   5. exports the run options and calls scripts/llmge_chain.sh
 # Environment:
 #   TOTAL               required: the Stage 2 shaping scale
 #   LIBRARY             default: the Stage 1 visual pick (stage1/libraries/report.json)
@@ -28,7 +30,7 @@ source "$HERE/common.sh"
 ma_check_repo
 ma_warn_other_checkout "$HERE"
 
-[ $# -ge 3 ] || { sed -n '2,24p' "$0"; exit 1; }
+[ $# -ge 3 ] || { sed -n '2,26p' "$0"; exit 1; }
 RUN_NAME="$1"; N_SERVER="$2"; N_CONTROLLER="$3"; CTIME="${4:-}"
 ma_is_name "$RUN_NAME" || ma_die "bad run name: $RUN_NAME"
 ma_is_uint "$N_SERVER" && ma_is_uint "$N_CONTROLLER" || ma_die "job counts must be integers"
@@ -48,6 +50,17 @@ else
     echo "WARNING: FORCE_STAGE3=1, launching without the Stage 2 gate" >&2
 fi
 
+RUN_DIR="$MULTIAUX_REPO/$RUN_NAME"
+# Idempotent relaunch: never a second chain while one of this run's jobs lives.
+if [ -f "$RUN_DIR/chain_jobs.txt" ]; then
+    RECORDED=$(sed -n 's/^\(servers\|controllers\):[[:space:]]*//p' "$RUN_DIR/chain_jobs.txt" | tr -s ' \n' ' ')
+    if [ -n "${RECORDED// /}" ]; then
+        # shellcheck disable=SC2086
+        LIVE=$(ma_still_active $RECORDED) || ma_die "squeue failed: cannot tell whether $RUN_NAME's jobs ($RUN_DIR/chain_jobs.txt) are still running"
+        [ -z "$LIVE" ] || ma_die "$RUN_NAME still has queued or running jobs: $LIVE (from $RUN_DIR/chain_jobs.txt); scancel them or wait before relaunching"
+    fi
+fi
+
 if [ -z "${LIBRARY:-}" ]; then
     LIBRARY=$(python3 -c 'import json,sys; p=(json.load(open(sys.argv[1])).get("picks") or {}).get("visual"); print(p["path"] if p else "")' \
               "$MULTIAUX_ROOT/stage1/libraries/report.json")
@@ -55,7 +68,6 @@ if [ -z "${LIBRARY:-}" ]; then
 fi
 [ -f "$LIBRARY" ] || ma_die "LIBRARY=$LIBRARY does not exist"
 
-RUN_DIR="$MULTIAUX_REPO/$RUN_NAME"
 mkdir -p "$RUN_DIR" "$MULTIAUX_ROOT/stage3"
 FROZEN="$RUN_DIR/aux_library.json"
 if [ -f "$FROZEN" ]; then

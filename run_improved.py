@@ -1901,6 +1901,29 @@ if __name__ == "__main__":
         box_print(f"REPEATING THE VLM STEP OF GENERATION {start_gen - 1}", new_line_end=False)
         vlm_step_and_checkpoint(start_gen - 1, args.checkpoints,
                                 archive_members() if USE_MAP_ELITES else population)
+    elif "VLM_STEP_PENDING" not in population_data and globals().get("USE_VLM", False):
+        # A checkpoint written before the pending flag existed was saved BEFORE
+        # its generation's VLM step, so it holds the previous generation's aux
+        # file. Adopt that generation's file if its VLM job finished with a
+        # usable reward; otherwise run the step again.
+        adopted = None
+        candidate = os.path.abspath(os.path.join(args.checkpoints, "vlm", f"aux_reward_gen_{start_gen - 1}.json"))
+        if os.path.isfile(candidate):
+            try:
+                with open(candidate) as f:
+                    record = json.load(f)
+                if not record.get("fallback_reason") and (record.get("aux_reward_code") or "").strip():
+                    adopted = candidate
+            except (OSError, ValueError):
+                adopted = None
+        if adopted:
+            print(f"\t‣ Old-format checkpoint: adopting generation {start_gen - 1}'s aux reward {adopted}", flush=True)
+            VLM_AUX_REWARD_FILE = adopted
+            save_checkpoint(start_gen - 1, folder_name=args.checkpoints, global_path=args.global_path)
+        else:
+            box_print(f"OLD-FORMAT CHECKPOINT: REDOING THE VLM STEP OF GENERATION {start_gen - 1}", new_line_end=False)
+            vlm_step_and_checkpoint(start_gen - 1, args.checkpoints,
+                                    archive_members() if USE_MAP_ELITES else population)
     # Evolution
     if migration_gen != 0:
         # Up to the next migration; islands_wrapper.py then migrates and relaunches.

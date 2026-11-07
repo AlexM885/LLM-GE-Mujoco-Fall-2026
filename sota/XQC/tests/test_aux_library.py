@@ -695,3 +695,9 @@ def test_templates_hold_no_formula_or_code_examples(robot):
     for placeholder in ("<<INFO>>", "<<STATE_RANGES>>", "<<IMAGES>>", "<<TELEMETRY>>",
                         "<<EVIDENCE_RULE>>", "<<N_COMPONENTS>>"):
         assert placeholder in text
+
+
+def test_parse_components_tolerates_escaped_single_quote():
+    text = '{"components": [{"name": "a", "description": "the walker\\\'s torso", "code": "def aux_reward(obs, action, info):\\n    return 0.5\\n"}]}'
+    comps = al.parse_components(text)
+    assert comps[0]["description"] == "the walker's torso"
