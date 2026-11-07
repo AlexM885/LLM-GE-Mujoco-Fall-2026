@@ -151,6 +151,10 @@ difference vs control (ties: the smaller T), taken even if every T is negative
 (the report then says the hand library helped at no scale). The report prints
 it; it is provisional until every sweep run is complete.
 
+> **Deviation (see DEVIATIONS.md #1):** Stage 2a found no effect at any strength, and this
+> rule picked TOTAL = 1 (shaping ~2% of the base reward). Stage 2b uses TOTAL = 30, the
+> strongest strength that did not hurt, approved by Neel before any library arm ran.
+
 ### Stage 2b: main comparison
 
 ```bash
