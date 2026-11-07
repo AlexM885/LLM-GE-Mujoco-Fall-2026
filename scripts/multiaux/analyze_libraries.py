@@ -70,6 +70,8 @@ if XQC_DIR not in sys.path:
 
 DEFAULT_MODES = ("visual", "blank", "shuffled", "text")
 COMPARISONS = (("visual", "text"), ("visual", "blank"))
+#: Component-direction alignment (exploratory) also compares visual with shuffled.
+ALIGN_COMPARISONS = COMPARISONS + (("visual", "shuffled"),)
 COPY_FLAGS = ("matches_hand", "matches_legacy_example")
 PICK_RULE = ("each mode contributes its sample 0 if usable, else its lowest-index usable "
              "sample; copy flags and similarity do not enter the rule")
@@ -392,6 +394,31 @@ def compare_index_usage(rows_a: list, rows_b: list, permutations: int, seed: int
 # --------------------------------------------------------------------------- #
 # Analysis
 # --------------------------------------------------------------------------- #
+def component_contrast(spec: dict, roles: dict):
+    """Does a component score the top parents above the bottom ones on their real states?
+
+    Every component claims "higher = more desirable state". The emitter records
+    its mean on each parent's recorded states (stats.parent_means); a component
+    is *aligned* when the top group's mean exceeds the bottom group's. Effect =
+    (top mean - bottom mean) / the component's std over all recorded states.
+    Exploratory: it measures whether what the model wrote matches what the
+    parents actually did, which frames could make more accurate than telemetry.
+    None when the stats or roles are missing.
+    """
+    stats = spec.get("stats") if isinstance(spec.get("stats"), dict) else {}
+    means = stats.get("parent_means") if isinstance(stats.get("parent_means"), dict) else None
+    if not means or stats.get("synthetic"):
+        return None
+    top = [v for pid, v in means.items() if roles.get(pid) == "top" and isinstance(v, (int, float))]
+    bottom = [v for pid, v in means.items() if roles.get(pid) == "bottom" and isinstance(v, (int, float))]
+    if not top or not bottom:
+        return None
+    diff = float(np.mean(top) - np.mean(bottom))
+    std = stats.get("std")
+    effect = diff / std if isinstance(std, (int, float)) and std > 0 else None
+    return {"diff": diff, "effect": effect, "aligned": diff > 0}
+
+
 def load_samples(library_dir: str, obs_dim: int, hand_tokens: list) -> list:
     from xqc.envs import multi_aux as ma
 
@@ -411,6 +438,8 @@ def load_samples(library_dir: str, obs_dim: int, hand_tokens: list) -> list:
         except ma.LibraryError as exc:
             loader_ok, loader_error = False, str(exc)
         names = [c.get("name") for c, _ in written_components(payload)]
+        roles = {pid: (info or {}).get("role") for pid, info in (payload.get("parents") or {}).items()
+                 if isinstance(info, dict)}
         comps = []
         for spec, in_library in written_components(payload):
             code = spec.get("code") if isinstance(spec.get("code"), str) else ""
@@ -427,6 +456,7 @@ def load_samples(library_dir: str, obs_dim: int, hand_tokens: list) -> list:
                 "out_of_range": refs["out_of_range"],
                 "flags": {f: _flag_value(spec, f) for f in COPY_FLAGS},
                 "max_jaccard_hand": max((jaccard(tokens, h) for h in hand_tokens), default=None),
+                "contrast": component_contrast(spec, roles),
                 "_tokens": tokens,
             })
         verdict = emitter_usable(payload)
@@ -490,6 +520,24 @@ def _summary(values):
     return {"mean": float(np.mean(values)), "min": min(values), "max": max(values)}
 
 
+def _mean_diff_permutation(a: list, b: list, permutations: int, seed: int) -> dict:
+    """Two-sided permutation test of mean(a) - mean(b) over library-level values."""
+    out = {"n": [len(a), len(b)], "diff": None, "p_perm": None}
+    if not a or not b:
+        out["note"] = "not enough libraries"
+        return out
+    obs = float(np.mean(a) - np.mean(b))
+    pooled = np.asarray(list(a) + list(b), dtype=float)
+    rng = np.random.default_rng(seed)
+    hits = 0
+    for _ in range(permutations):
+        rng.shuffle(pooled)
+        if abs(pooled[:len(a)].mean() - pooled[len(a):].mean()) >= abs(obs) - 1e-12:
+            hits += 1
+    out.update(diff=obs, p_perm=(hits + 1) / (permutations + 1))
+    return out
+
+
 def analyze(samples: list, modes, obs_dim: int, permutations: int, seed: int) -> dict:
     keys = collections.Counter((s["mode"], s["sample"]) for s in samples)
     dupes = [k for k, n in keys.items() if n > 1]
@@ -510,6 +558,11 @@ def analyze(samples: list, modes, obs_dim: int, permutations: int, seed: int) ->
         obs_counts = collections.Counter(i for c in comps for i in c["obs"])
         info_counts = collections.Counter(k for c in comps for k in c["info"])
         hand_sims = [c["max_jaccard_hand"] for c in comps if c["max_jaccard_hand"] is not None]
+        lib_comps = [c for c in comps if c["in_library"] and c["valid"] and c.get("contrast")]
+        lib_rates = [float(np.mean([c["contrast"]["aligned"] for c in s["components"]
+                                    if c["in_library"] and c["valid"] and c.get("contrast")]))
+                     for s in mine if any(c["in_library"] and c["valid"] and c.get("contrast")
+                                          for c in s["components"])]
         index_rows[mode] = [[sum(i in c["obs"] for c in s["components"]) for i in range(obs_dim)] for s in mine]
         per_mode[mode] = {
             "samples": len(mine),
@@ -533,12 +586,26 @@ def analyze(samples: list, modes, obs_dim: int, permutations: int, seed: int) ->
             "max_jaccard_to_hand": _summary(hand_sims),
             "near_copies_of_hand": sum(v >= NEAR_COPY for v in hand_sims),
             "model_ids": sorted({str(s["model_id"]) for s in mine if s["model_id"]}),
+            "contrast_alignment": {
+                "components": len(lib_comps),
+                "aligned_rate": (float(np.mean([c["contrast"]["aligned"] for c in lib_comps]))
+                                 if lib_comps else None),
+                "mean_effect": _summary([c["contrast"]["effect"] for c in lib_comps
+                                         if c["contrast"]["effect"] is not None]),
+                "library_aligned_rates": lib_rates,
+            },
         }
 
     comparisons = {}
     for a, b in COMPARISONS:
         comparisons[f"{a}_vs_{b}"] = compare_index_usage(index_rows.get(a, []), index_rows.get(b, []),
                                                          permutations, seed)
+
+    alignment_tests = {}
+    for a, b in ALIGN_COMPARISONS:
+        ra = per_mode.get(a, {}).get("contrast_alignment", {}).get("library_aligned_rates") or []
+        rb = per_mode.get(b, {}).get("contrast_alignment", {}).get("library_aligned_rates") or []
+        alignment_tests[f"{a}_vs_{b}"] = _mean_diff_permutation(ra, rb, permutations, seed)
 
     by_mode = {m: [(s["sample"], c["_tokens"]) for s in samples if s["mode"] == m for c in s["components"]]
                for m in all_modes}
@@ -551,6 +618,7 @@ def analyze(samples: list, modes, obs_dim: int, permutations: int, seed: int) ->
         similarity[f"{ma_}|{mb}"] = {"mean": float(np.mean(sims)) if sims else None, "pairs": len(sims)}
     picks = pick_libraries(samples, modes)
     return {"modes": per_mode, "comparisons": comparisons, "similarity": similarity,
+            "contrast_alignment_tests": alignment_tests,
             "picks": picks, "pick_rule": PICK_RULE,
             "replicates": replicate_libraries(samples, modes, picks), "replicate_rule": REPLICATE_RULE,
             "all_modes": all_modes}
@@ -624,6 +692,19 @@ def write_report(result: dict, samples: list, out_dir: str, obs_dim: int, librar
             key = f"{a}|{b}" if f"{a}|{b}" in result["similarity"] else f"{b}|{a}"
             row.append(_fmt(result["similarity"][key]["mean"]))
         lines.append(f"| {a} | " + " | ".join(row) + " |")
+    lines += ["", "## Do the components point the right way? (exploratory, not a Stage 2 input)", "",
+              "A component is *aligned* when its mean on the top parents' recorded states exceeds its mean on "
+              "the bottom parents' (every component claims higher = more desirable). Effect = top-bottom "
+              "difference over the component's std. Library-level permutation tests compare modes.", "",
+              "| mode | components | aligned rate | mean effect | libraries |", "|---|---|---|---|---|"]
+    for m in modes:
+        ca = result["modes"][m]["contrast_alignment"]
+        lines.append(f"| {m} | {ca['components']} | {_fmt(ca['aligned_rate'])} | "
+                     f"{_fmt(ca['mean_effect']['mean'])} | {len(ca['library_aligned_rates'])} |")
+    lines += ["", "| comparison | libraries | aligned-rate diff | p (permutation) |", "|---|---|---|---|"]
+    for name, t in result.get("contrast_alignment_tests", {}).items():
+        lines.append(f"| {name} | {t['n'][0]} vs {t['n'][1]} | {_fmt(t['diff'])} | {_fmt(t['p_perm'], 4)} |"
+                     + (f" {t['note']}" if t.get("note") else ""))
     lines += ["", "## Info keys read", ""]
     for m in modes:
         keys = result["modes"][m]["info_key_counts"]

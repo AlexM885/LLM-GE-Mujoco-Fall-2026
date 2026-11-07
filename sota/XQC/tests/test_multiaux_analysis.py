@@ -1326,3 +1326,21 @@ def test_train_arm_resubmits_after_progress(fake_slurm, tmp_path):
     assert "--job-name=ma-e2e-resub-s0" in rows[0][5] and "resubmitted as job" in history
     assert (run / "jobs.txt").read_text().split() == [rows[0][0]]
     assert (root / "e2e" / "jobs.txt").read_text().count("resubmitted by 4242") == 1
+
+
+def test_component_contrast_alignment():
+    import importlib.util as _u
+    spec = _u.spec_from_file_location("al_mod", os.path.join(REPO, "scripts", "multiaux", "analyze_libraries.py"))
+    al_mod = _u.module_from_spec(spec)
+    spec.loader.exec_module(al_mod)
+    roles = {"P1": "top", "P2": "top", "P3": "bottom", "P4": "bottom"}
+    good = {"stats": {"std": 0.2, "parent_means": {"P1": 0.8, "P2": 0.6, "P3": 0.2, "P4": 0.2}}}
+    bad = {"stats": {"std": 0.5, "parent_means": {"P1": 0.1, "P2": 0.1, "P3": 0.6, "P4": 0.6}}}
+    c = al_mod.component_contrast(good, roles)
+    assert c["aligned"] and c["effect"] == pytest.approx((0.7 - 0.2) / 0.2)
+    assert al_mod.component_contrast(bad, roles)["aligned"] is False
+    assert al_mod.component_contrast({"stats": {"synthetic": True, "parent_means": good["stats"]["parent_means"]}}, roles) is None
+    assert al_mod.component_contrast({"stats": {}}, roles) is None
+    t = al_mod._mean_diff_permutation([1.0, 1.0, 0.8], [0.2, 0.0, 0.4], 2000, 0)
+    assert t["diff"] == pytest.approx(0.7333, abs=1e-3) and t["p_perm"] < 0.2
+    assert al_mod._mean_diff_permutation([], [0.1], 10, 0)["p_perm"] is None
