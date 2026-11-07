@@ -1,0 +1,14 @@
+{
+  "schema": "aux-reward-library-v1",
+  "name": "velocity_walker2d",
+  "source": "control",
+  "env": "Walker2d-v5",
+  "note": "Control: forward-speed potential only. Any library gain that this arm matches is a velocity effect, the confound behind the Oct 19 retraction.",
+  "components": [
+    {
+      "name": "forward_speed",
+      "description": "forward torso velocity, saturating at 4 m/s",
+      "code": "def aux_reward(obs, action, info):\n    return float(np.clip(obs[8] / 4.0, 0.0, 1.0))\n"
+    }
+  ]
+}

@@ -31,6 +31,43 @@ AUX_REWARD_PBRS_ENV = "LLMGE_AUX_REWARD_PBRS"
 AUX_REWARD_PBRS_GAMMA_ENV = "LLMGE_AUX_REWARD_PBRS_GAMMA"
 
 
+def _env_discount(env, action_repeat=1):
+    """The discount XQC trains this env with (train_xqc.py: get_discount)."""
+    from xqc.utils import get_discount
+    steps = getattr(getattr(env, "spec", None), "max_episode_steps", None)
+    e = env
+    while steps is None and e is not None:
+        if isinstance(e, TimeLimit):
+            steps = e._max_episode_steps
+        e = getattr(e, "env", None)
+    return float(get_discount(steps or 1000, action_repeat))
+
+
+def _maybe_wrap_multi_aux(env, env_index, action_repeat):
+    """Wrap `env` with the multi-component library named by LLMGE_AUX_LIBRARY.
+
+    Returns None when no library is configured. Unlike the single-snippet path
+    below, a configured but unusable library is an error: a run that asked for
+    shaping must not silently train unshaped and be compared as if it had.
+    """
+    from xqc.envs import multi_aux
+    path = os.environ.get(multi_aux.LIBRARY_ENV, "").strip()
+    if not path:
+        return None
+    mode = os.environ.get(multi_aux.MODE_ENV, "pbrs").strip().lower() or "pbrs"
+    _, components = multi_aux.load_library(path, state_only=(mode == "pbrs"))
+    names = [c.name for c in components]
+    weights = multi_aux.parse_weights(os.environ.get(multi_aux.WEIGHTS_ENV), names, env_index)
+    gamma_env = os.environ.get(multi_aux.GAMMA_ENV, "").strip()
+    gamma = float(gamma_env) if gamma_env else _env_discount(env, action_repeat)
+    if env_index == 0:
+        print("[multi_aux] library={} mode={} gamma={:.4f} components={}".format(
+            path, mode, gamma, names), flush=True)
+    print("[multi_aux] env {} weights {}".format(
+        env_index, dict(zip(names, [round(float(w), 4) for w in weights]))), flush=True)
+    return multi_aux.MultiAuxRewardWrapper(env, components, weights, mode=mode, gamma=gamma)
+
+
 def _maybe_wrap_aux_reward(env):
     """Return `env` wrapped with VLM aux reward if the env var is set."""
     cache_path = os.environ.get(AUX_REWARD_CACHE_ENV)
@@ -108,8 +145,13 @@ def resolve_env_benchmark(env_name: str) -> str:
         raise ValueError(f"Unknown env: {env_name}")
 
 
-def make_env(env_name: str, seed: int = 0, action_repeat=1, aux_reward: bool = True) -> gym.Env:
-    """Build one env. ``aux_reward=False`` for evaluation: never VLM-shaped."""
+def make_env(env_name: str, seed: int = 0, action_repeat=1, aux_reward: bool = True,
+             env_index: int = 0) -> gym.Env:
+    """Build one env. ``aux_reward=False`` for evaluation: never VLM-shaped.
+
+    ``env_index`` is the position of this env among a ParallelEnv's seeds; the
+    multi-component library uses it to give each vmapped seed its own weights.
+    """
     benchmark = resolve_env_benchmark(env_name)
 
     if benchmark == "mujoco":
@@ -136,7 +178,14 @@ def make_env(env_name: str, seed: int = 0, action_repeat=1, aux_reward: bool = T
         env = RepeatAction(env, action_repeat)
 
     if aux_reward:
-        env = _maybe_wrap_aux_reward(env)
+        wrapped = _maybe_wrap_multi_aux(env, env_index, action_repeat)
+        if wrapped is not None:
+            if os.environ.get(AUX_REWARD_CACHE_ENV):
+                print("[aux_reward] {} ignored: {} is set and takes precedence".format(
+                    AUX_REWARD_CACHE_ENV, "LLMGE_AUX_LIBRARY"), flush=True)
+            env = wrapped
+        else:
+            env = _maybe_wrap_aux_reward(env)
     return env
 
 
@@ -154,7 +203,7 @@ class ParallelEnv:
         act_dims = np.zeros(len(env_names), dtype=np.int32)
         for i, env_name in enumerate(env_names):
             envs.append(make_env(env_name, seed=seed, action_repeat=action_repeat,
-                                 aux_reward=aux_reward))
+                                 aux_reward=aux_reward, env_index=i))
             obs_dims[i] = envs[-1].observation_space.shape[0]
             act_dims[i] = envs[-1].action_space.shape[0]
 

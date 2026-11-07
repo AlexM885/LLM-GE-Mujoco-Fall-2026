@@ -1,0 +1,14 @@
+{
+  "schema": "aux-reward-library-v1",
+  "name": "dummy_walker2d",
+  "source": "control",
+  "env": "Walker2d-v5",
+  "note": "Control: same [0, 1] range as real components but carries no task information. Any library gain that this arm matches comes from adding shaping noise of that size, not from the components.",
+  "components": [
+    {
+      "name": "x_ripple",
+      "description": "task-irrelevant potential: a fast sine of the absolute x position (period ~0.17 m)",
+      "code": "def aux_reward(obs, action, info):\n    return float(0.5 + 0.5 * np.sin(37.0 * info[\"x_position\"]))\n"
+    }
+  ]
+}

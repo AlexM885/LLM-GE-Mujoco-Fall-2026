@@ -1,0 +1,29 @@
+{
+  "schema": "aux-reward-library-v1",
+  "name": "hand_halfcheetah",
+  "source": "hand",
+  "env": "HalfCheetah-v4",
+  "note": "Hand-written HalfCheetah library (obs: [0]=rootz, [1]=rooty, [2:5] back leg, [5:8] front leg, [8]=x vel, [9]=z vel, [10]=pitch rate, [11:14] back joint vels, [14:17] front joint vels).",
+  "components": [
+    {
+      "name": "level_body",
+      "description": "torso pitch near zero (HalfCheetah obs[1] is the root pitch)",
+      "code": "def aux_reward(obs, action, info):\n    return float(np.exp(-np.square(obs[1] / 0.4)))\n"
+    },
+    {
+      "name": "forward_speed",
+      "description": "forward velocity, saturating at 10 m/s",
+      "code": "def aux_reward(obs, action, info):\n    return float(np.clip(obs[8] / 10.0, 0.0, 1.0))\n"
+    },
+    {
+      "name": "leg_antiphase",
+      "description": "back and front thighs swinging in opposite directions",
+      "code": "def aux_reward(obs, action, info):\n    return float(0.5 - 0.5 * np.tanh(obs[11] * obs[14]))\n"
+    },
+    {
+      "name": "steady_pitch",
+      "description": "low pitch rate (no rocking or flipping)",
+      "code": "def aux_reward(obs, action, info):\n    return float(np.exp(-np.square(obs[10]) / 4.0))\n"
+    }
+  ]
+}

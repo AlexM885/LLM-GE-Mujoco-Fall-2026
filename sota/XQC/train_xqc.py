@@ -138,6 +138,22 @@ def main(cfg: DictConfig):
         env = make_envs(seed=cfg.seed)
         # Evaluation sees the plain reward, never the VLM aux bonus.
         eval_env = make_envs(seed=cfg.seed + 42, aux_reward=False)
+        from xqc.envs.multi_aux import assert_unshaped, find_aux_wrapper
+        assert_unshaped(eval_env)
+
+        def write_aux_audit():
+            """Per-seed record of the training-reward shaping (aux_audit.json)."""
+            audits = []
+            for idx, e in enumerate(env.envs):
+                w = find_aux_wrapper(e)
+                if w is not None:
+                    audits.append({"env_index": idx, **w.audit()})
+            if not audits:
+                return
+            path = os.path.join(run_dir, "aux_audit.json")
+            with open(path + ".tmp", "w") as f:
+                json.dump({"env_step": int(i * cfg.env.action_repeat), "seeds": audits}, f, indent=2)
+            os.replace(path + ".tmp", path)
         # Upstream leaves the action space unseeded, so warm-up actions come from
         # OS entropy and fixed-seed runs are not reproducible. Seed it here.
         env.action_space.seed(cfg.seed)
@@ -321,6 +337,7 @@ def main(cfg: DictConfig):
                 )
                 xqc.logging.log_multiple_seeds_to_wandb(env_step, eval_stats, fps=cfg.get("eval_video_fps", 30))
                 log_eval(env_step, eval_stats)
+                write_aux_audit()
 
             if i > cfg.start_training and i % cfg.log_interval == 0:
                 metrics = xqc.logging.metrics.compute_logging_metrics(agent, infos)

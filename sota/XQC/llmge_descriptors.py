@@ -14,7 +14,13 @@ foot_contact_1 = ffoot (front). With action_repeat > 1 contact is read once per
 policy step, after the repeated actions.
 Each seed's actor is rolled out deterministically (temperature 0) for
 `num_episodes` episodes, all seeds stepped together through one batched call.
+Aux components: when LLMGE_AUX_LIBRARY names a component library (multi_aux.py),
+every component is also evaluated on these unshaped rollouts and reported as
+aux_<name> (mean value per step) and aux_component_per_seed; the rollouts and the
+returns themselves are unchanged.
 """
+import os
+
 
 import numpy as np
 
@@ -59,6 +65,16 @@ def _forward_reward(info):
     return 0.0
 
 
+def _aux_components():
+    """Components of the run's aux library (LLMGE_AUX_LIBRARY), or [] without one."""
+    path = os.environ.get("LLMGE_AUX_LIBRARY", "").strip()
+    if not path:
+        return []
+    from xqc.envs.multi_aux import load_library
+    # Probing only: action-reading components are fine here.
+    return load_library(path, state_only=False)[1]
+
+
 def rollout_descriptors(agent, env_name, num_seeds, num_episodes=10, seed=0, action_repeat=1):
     # Plain reward, never the VLM aux bonus: this rollout is the gene's fitness.
     envs = [make_env(env_name, seed=seed, action_repeat=action_repeat, aux_reward=False)
@@ -70,6 +86,9 @@ def rollout_descriptors(agent, env_name, num_seeds, num_episodes=10, seed=0, act
     ret_ctrl = np.zeros((num_seeds, num_episodes))
     foot_ids, foot_names = get_foot_geom_ids(envs[0])
     contact = np.zeros((num_seeds, num_episodes, len(foot_ids)))
+    components = _aux_components()
+    comp_sum = np.zeros((num_seeds, len(components)))
+    comp_n = np.zeros((num_seeds, len(components)))
 
     for ep in range(num_episodes):
         obs, start_x = [], []
@@ -97,6 +116,12 @@ def rollout_descriptors(agent, env_name, num_seeds, num_episodes=10, seed=0, act
                     ret_ctrl[s, ep] += float(info["reward_ctrl"])
                 ret_forward[s, ep] += _forward_reward(info)
                 contact[s, ep] += feet_in_contact(env, foot_ids)
+                if components:
+                    from xqc.envs.multi_aux import component_values_over
+                    vals = component_values_over(components, o, actions[s], info)
+                    ok = np.isfinite(vals)
+                    comp_sum[s] += np.where(ok, vals, 0.0)
+                    comp_n[s] += ok
                 done[s] = term or trunc
         distances[:, ep] = np.array(end_x) - np.array(start_x)
         ctrl_costs[:, ep] = ep_ctrl / np.maximum(steps, 1)
@@ -104,7 +129,14 @@ def rollout_descriptors(agent, env_name, num_seeds, num_episodes=10, seed=0, act
 
     for env in envs:
         env.close()
+    aux = {}
+    if components:
+        per_seed = comp_sum / np.maximum(comp_n, 1)
+        aux["aux_component_names"] = [c.name for c in components]
+        aux["aux_component_per_seed"] = {c.name: per_seed[:, k].tolist() for k, c in enumerate(components)}
+        aux.update({f"aux_{c.name}": float(per_seed[:, k].mean()) for k, c in enumerate(components)})
     return {
+        **aux,
         "returns": returns.tolist(),
         "distances": distances.tolist(),
         "control_costs": ctrl_costs.tolist(),

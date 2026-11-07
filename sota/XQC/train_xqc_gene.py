@@ -18,6 +18,15 @@ launch it with EVAL_RUNLINE:
    mean_reward = mean over seeds of each seed's 10-episode deterministic return;
    std_reward = std of those per-seed means; param_count = actor parameters.
    Any failure writes the -999999 sentinel row instead, like train_rl.py.
+
+Multi-component aux reward (optional): when the run sets LLMGE_AUX_LIBRARY
+(sota/XQC/xqc/envs/multi_aux.py), the gene may define a third chunk,
+get_reward_kwargs(), returning {component_name: weight} for that library. The
+weights are checked against the library and passed to training through
+LLMGE_AUX_WEIGHTS, so each gene trains with its own mix of the fixed
+components (fitness is still the plain environment return). The results row
+then also carries aux_<name>: each component's mean value on the unshaped
+evaluation rollouts.
 """
 
 import os
@@ -85,10 +94,47 @@ def validate(key, value, spec):
     return repr(float(value)) if kind is float else str(value)
 
 
-def gene_overrides(path):
+def library_names():
+    """Component names of the run's aux library, or None when the run has none."""
+    path = os.environ.get("LLMGE_AUX_LIBRARY", "").strip()
+    if not path:
+        return None
+    sys.path.insert(0, HERE)
+    from xqc.envs.multi_aux import load_library
+    mode = os.environ.get("LLMGE_AUX_MODE", "pbrs").strip().lower() or "pbrs"
+    return [c.name for c in load_library(path, state_only=(mode == "pbrs"))[1]]
+
+
+def reward_weights(gene, names):
+    """Validated {component: weight} from the gene's get_reward_kwargs(), or None."""
+    fn = getattr(gene, "get_reward_kwargs", None)
+    if fn is None:
+        return None
+    if names is None:
+        raise ValueError("gene defines get_reward_kwargs() but the run sets no LLMGE_AUX_LIBRARY")
+    weights = fn()
+    if not isinstance(weights, dict) or not weights:
+        raise ValueError("get_reward_kwargs() must return a non-empty dict")
+    from xqc.envs.multi_aux import MAX_WEIGHT
+    out = {}
+    for key, value in weights.items():
+        if key not in names:
+            raise ValueError(f"reward weight {key!r} is not a component of the library {names}")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0.0 <= value <= MAX_WEIGHT:
+            raise ValueError(f"reward weight {key}={value!r}: expected a number in [0, {MAX_WEIGHT}]")
+        out[key] = float(value)
+    return out
+
+
+def load_gene(path):
     spec = importlib.util.spec_from_file_location("gene", path)
     gene = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gene)
+    return gene
+
+
+def gene_overrides(path, gene=None):
+    gene = gene or load_gene(path)
     if getattr(gene, "ALGO", None) != "xqc":
         raise ValueError(f"gene declares ALGO={getattr(gene, 'ALGO', None)!r}, expected 'xqc'")
     arch, hyper = gene.get_architecture_kwargs(), gene.get_xqc_kwargs()
@@ -106,11 +152,15 @@ def gene_overrides(path):
     return overrides, config
 
 
-def write_results(gene_id, row, stats):
+def write_results(gene_id, row, stats, extra=None):
+    """Write the results row; ``extra`` is an ordered {column: number} appended after HEADER."""
     results_dir = os.path.join(LLMGE_DIR, "results")
     os.makedirs(results_dir, exist_ok=True)
+    extra = extra or {}
+    header = HEADER + "".join("," + k for k in extra)
+    values = list(row) + [float(v) for v in extra.values()]
     with open(os.path.join(results_dir, f"{gene_id}_results.csv"), "w") as f:
-        f.write(HEADER + "\n" + ",".join(str(v) for v in row))
+        f.write(header + "\n" + ",".join(str(v) for v in values))
     stats_dir = os.path.join(LLMGE_DIR, "stats")
     os.makedirs(stats_dir, exist_ok=True)
     with open(os.path.join(stats_dir, f"{gene_id}_stats.json"), "w") as f:
@@ -146,10 +196,20 @@ def main():
         print("Job Done")
 
     try:
-        overrides, config = gene_overrides(gene_path)
+        gene = load_gene(gene_path)
+        overrides, config = gene_overrides(gene_path, gene)
+        names = library_names()
+        weights = reward_weights(gene, names)
     except Exception as e:
         return fail(f"invalid gene: {e!r}")
     stats["config"] = config
+    child_env = dict(os.environ)
+    if names is not None:
+        stats["aux_library"] = os.environ.get("LLMGE_AUX_LIBRARY")
+        stats["aux_mode"] = os.environ.get("LLMGE_AUX_MODE", "pbrs")
+        if weights is not None:
+            child_env["LLMGE_AUX_WEIGHTS"] = json.dumps(weights)
+        stats["aux_weights"] = weights if weights is not None else os.environ.get("LLMGE_AUX_WEIGHTS", "equal")
 
     os.makedirs(run_dir, exist_ok=True)
     eval_interval = min(25_000, args.timesteps)
@@ -163,7 +223,7 @@ def main():
     print("Running:", stats["command"], flush=True)
     log_path = os.path.join(run_dir, "train.log")
     with open(log_path, "w") as log:
-        proc = subprocess.run(cmd, cwd=HERE, stdout=log, stderr=subprocess.STDOUT)
+        proc = subprocess.run(cmd, cwd=HERE, stdout=log, stderr=subprocess.STDOUT, env=child_env)
     desc_path = os.path.join(run_dir, "descriptors.json")
     if proc.returncode != 0 or not os.path.exists(desc_path):
         with open(log_path) as f:
@@ -187,7 +247,13 @@ def main():
                  foot_geom_names=desc["foot_geom_names"],
                  foot_contact=[desc["foot_contact_0"], desc["foot_contact_1"]],
                  actor=os.path.join(run_dir, "actor.pkl"))
-    write_results(gene_id, row, stats)
+    extra = {f"aux_{n}": desc[f"aux_{n}"] for n in desc.get("aux_component_names", [])}
+    if extra:
+        stats["aux_component_means"] = extra
+    audit_path = os.path.join(run_dir, "aux_audit.json")
+    if os.path.exists(audit_path):
+        stats["aux_audit"] = audit_path
+    write_results(gene_id, row, stats, extra)
     print(f"Mean reward: {mean_reward}, Std: {std_reward}, Params: {desc['actor_params']}, "
           f"Distance: {desc['mean_distance']}, CtrlCost: {desc['mean_control_cost']}, Time: {train_time:.1f}s")
     print("Job Done")
