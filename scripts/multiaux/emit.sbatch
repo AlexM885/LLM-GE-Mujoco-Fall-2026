@@ -15,7 +15,7 @@
 #SBATCH --job-name=ma-emit
 #SBATCH -p ice-gpu
 #SBATCH --gres=gpu:1
-#SBATCH -C "gpu-h200|gpu-h100"
+#SBATCH -C "gpu-h200|gpu-h100|A100-80GB"
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=120G
 #SBATCH --time=08:00:00
