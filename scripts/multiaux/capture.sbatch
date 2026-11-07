@@ -3,7 +3,8 @@
 # PARENTS_FILE ("<gene_id> <top|bottom> <run_dir>", from select_parents.py) roll
 # out seed 0 of its trained actor on the plain Walker2d-v5 env and write frames,
 # telemetry.json, states.npz and manifest.json to
-# $MULTIAUX_ROOT/stage1/captures/<gene_id> (sota/XQC/capture_xqc_rollout.py).
+# $CAPTURE_ROOT/<gene_id> (default $MULTIAUX_ROOT/stage1/captures;
+# sota/XQC/capture_xqc_rollout.py).
 # GPU node only for EGL rendering, which needs the NVIDIA driver: -C nvidia-gpu
 # (every NVIDIA type; AMD nodes have no NVIDIA EGL and JAX here is CUDA-only).
 #
@@ -20,6 +21,12 @@
 #   PARENTS_FILE (default $MULTIAUX_ROOT/stage1/parents.txt), ENV_ID (Walker2d-v5),
 #   MIN_TOP (2), MIN_BOTTOM (2): fewer successful captures of a role fails the job,
 #   so the emit job (afterok) never runs on a lopsided contrast.
+#   CAPTURE_ROOT ($MULTIAUX_ROOT/stage1/captures): where the captures go.
+# Roles other than top/bottom (any plain name, e.g. "probe" from
+# select_probe_genes.py) are accepted only with MIN_TOP=0 MIN_BOTTOM=0; the job
+# then fails only when no capture at all succeeded. The VLM perception probe:
+#   PARENTS_FILE=$MULTIAUX_ROOT/probe/genes.txt CAPTURE_ROOT=$MULTIAUX_ROOT/probe/captures \
+#   MIN_TOP=0 MIN_BOTTOM=0 sbatch --export=ALL scripts/multiaux/capture.sbatch
 # A gene with manifest.json + states.npz is already captured and kept. Each capture
 # is written to captures/.partial/<gene_id> (same basename: the manifest records
 # it as the gene id) and moved into place when complete, so a failed attempt
@@ -36,7 +43,7 @@ PARENTS_FILE="${PARENTS_FILE:-$MULTIAUX_ROOT/stage1/parents.txt}"
 ENV_ID="${ENV_ID:-Walker2d-v5}"
 MIN_TOP="${MIN_TOP:-2}"
 MIN_BOTTOM="${MIN_BOTTOM:-2}"
-CAPTURE_ROOT="$MULTIAUX_ROOT/stage1/captures"
+CAPTURE_ROOT="${CAPTURE_ROOT:-$MULTIAUX_ROOT/stage1/captures}"
 [ -f "$PARENTS_FILE" ] || ma_die "PARENTS_FILE=$PARENTS_FILE does not exist (run select_parents.py)"
 mkdir -p "$CAPTURE_ROOT"
 
@@ -48,12 +55,16 @@ export MUJOCO_GL=egl PYOPENGL_PLATFORM=egl PYTHONUNBUFFERED=1
 
 captured() { [ -f "$1/manifest.json" ] && [ -f "$1/states.npz" ]; }
 
-OK_TOP=0; OK_BOTTOM=0; FAILED=()
+OK_TOP=0; OK_BOTTOM=0; OK_ALL=0; FAILED=()
 STATUS="$CAPTURE_ROOT/capture_status.tsv"
 while read -r GENE ROLE RUN_DIR _; do
     [ -z "${GENE:-}" ] && continue
     [[ "$GENE" == \#* ]] && continue
-    case "$ROLE" in top|bottom) ;; *) ma_die "bad role '$ROLE' for $GENE in $PARENTS_FILE" ;; esac
+    case "$ROLE" in
+        top|bottom) ;;
+        *)  [ "$MIN_TOP" = 0 ] && [ "$MIN_BOTTOM" = 0 ] && ma_is_name "$ROLE" \
+                || ma_die "bad role '$ROLE' for $GENE in $PARENTS_FILE (roles other than top/bottom need MIN_TOP=0 MIN_BOTTOM=0)" ;;
+    esac
     OUT="$CAPTURE_ROOT/$GENE"
     if captured "$OUT"; then
         echo "[capture] $GENE ($ROLE) already captured"
@@ -78,14 +89,16 @@ while read -r GENE ROLE RUN_DIR _; do
     if [ "$RESULT" = kept ] || [ "$RESULT" = captured ]; then
         [ "$ROLE" = top ] && OK_TOP=$(( OK_TOP + 1 ))
         [ "$ROLE" = bottom ] && OK_BOTTOM=$(( OK_BOTTOM + 1 ))
+        OK_ALL=$(( OK_ALL + 1 ))
     else
         FAILED+=("$GENE")
     fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$(date '+%F %T')" "$GENE" "$ROLE" "$RESULT" "$RUN_DIR" >> "$STATUS"
 done < "$PARENTS_FILE"
 
-echo "[capture] top ok: $OK_TOP (need $MIN_TOP), bottom ok: $OK_BOTTOM (need $MIN_BOTTOM), failed: ${FAILED[*]:-none}"
+echo "[capture] top ok: $OK_TOP (need $MIN_TOP), bottom ok: $OK_BOTTOM (need $MIN_BOTTOM), all ok: $OK_ALL, failed: ${FAILED[*]:-none}"
 if [ "$OK_TOP" -lt "$MIN_TOP" ] || [ "$OK_BOTTOM" -lt "$MIN_BOTTOM" ]; then
     ma_die "not enough captures for the top/bottom contrast; the emit job will not start"
 fi
+[ "$OK_ALL" -gt 0 ] || ma_die "no capture succeeded"
 echo "[capture] done"

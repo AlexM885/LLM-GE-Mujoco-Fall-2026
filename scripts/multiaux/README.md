@@ -146,6 +146,70 @@ MODEL_ID=llava-hf/LLaVA-NeXT-Video-7B-32K-hf OUT_NAME=libraries_video \
   the Gemma directory, and `EMIT_EXISTING=keep` never writes a second model's
   libraries into a directory whose `emit.env` names another `MODEL_ID`.
 
+## VLM perception probe (exploratory, no gate)
+
+Real, blank and shuffled frames gave alike Stage 1 libraries, and the
+video-native model could not write the reward code at all, so library writing
+mixes perception with coding. The probe tests perception directly: a model sees
+**one clip** of a trained Walker2d-v5 policy (16 frames, step 400 every 8 steps,
+or the last 16 before a fall; legs red = left, blue = right) with **no telemetry,
+fitness, gene id or step number**, and answers a multiple-choice question by
+letter. The answer is computed from `states.npz` over exactly the steps the clip
+spans (first to last frame step of that episode; flight: the shown frame steps only).
+
+| question | kind | truth |
+|---|---|---|
+| alternation: legs swing in opposite directions or together | motion | window corr(obs[2], obs[5]) < -0.2 / > 0.2; dropped when ambiguous or when a thigh swings < 0.2 rad peak-to-peak |
+| speed: not moving or very slow / moderate / fast | motion | window mean x velocity < 0.5, 0.5-2.5, > 2.5 m/s; dropped at <= -0.5 (moving backward) |
+| flight: both feet off the ground in some frame | static | a shown frame's step has every foot out of contact (airborne steps between frames are recorded, not counted) |
+| fall: does it fall over | event | terminated within the window or by the next frame step |
+| lean: forward / upright / backward | static | window mean obs[1] > 0.25, within 0.25, < -0.25 rad |
+
+Kinds: motion needs the frames' order; static can be answered from single frames
+(shuffling should not hurt it); event is the change over the clip.
+
+Conditions per clip, byte-identical text: `real` (frames in order), `shuffled`
+(the same frames in a seeded non-identity order, still labelled "in time order";
+the permutation is recorded) and `blank` (black frames). Options are shuffled per
+(clip, question, seed) and recorded. Gemma gets the frames as images, LLaVA-NeXT-Video
+as one video per prompt through `HFVideoObserver` and its guards.
+
+**Pitch sign.** Walker2d-v5's `rooty` axis is +y, so a positive obs[1] tilts the
+top of the torso toward +x, the robot's front (the feet point to +x); the frames come
+from the model's `track` camera (trackcom, `xyaxes="1 0 0 0 0 1"`), which shows +x on
+the right of the image and +z up (and the floor slides left in the captures).
+Negative pitch is therefore a **backward** lean: the top Stage 1 parents (mean
+pitch about -0.66) lean back. The lean options also name the image side.
+`sota/XQC/tests/test_vlm_probe.py` checks this against MuJoCo.
+
+```bash
+python3 scripts/multiaux/select_probe_genes.py --out-dir $MULTIAUX_ROOT/probe   # 24 genes, one per return bin
+PARENTS_FILE=$MULTIAUX_ROOT/probe/genes.txt CAPTURE_ROOT=$MULTIAUX_ROOT/probe/captures \
+    MIN_TOP=0 MIN_BOTTOM=0 sbatch --export=ALL scripts/multiaux/capture.sbatch
+MODEL_ID=google/gemma-3-27b-it INPUT_FORMAT=images \
+    sbatch -C "gpu-h100|gpu-h200|A100-80GB" --export=ALL scripts/multiaux/probe_vlm.sbatch
+MODEL_ID=llava-hf/LLaVA-NeXT-Video-7B-32K-hf INPUT_FORMAT=video VIDEO_TOKENS_PER_FRAME=144 \
+    sbatch --export=ALL scripts/multiaux/probe_vlm.sbatch
+python3 scripts/multiaux/analyze_probe.py $MULTIAUX_ROOT/probe/*.jsonl --out-dir $MULTIAUX_ROOT/probe/report
+```
+
+- `select_probe_genes.py`: eligible genes (Walker2d-v5, `actor.pkl`, seed-0 return)
+  sorted by return and cut into N equal-count bins; each bin gives its median gene.
+- `probe_vlm.sbatch` writes `$MULTIAUX_ROOT/probe/<model-slug>.jsonl` (one record per
+  clip x condition x question: shown options, correct letter, truth values, raw reply,
+  parsed letter), `<slug>.meta.json` (clips, dropped and skipped ones) and a
+  single-model report in `<slug>_report/`. Clips with fewer than 16 frames are skipped:
+  their label would give away an early fall. Greedy decoding; the model loads once.
+  The default `-C` covers 48 GB GPUs; Gemma-3-27B needs the 80 GB `-C` above (the
+  job refuses a smaller GPU).
+- `analyze_probe.py`: per model x condition x question, accuracy vs the majority-class
+  baseline and chance (exact binomial), real vs shuffled and real vs blank on the same
+  clips (exact McNemar), and motion / event / static pooled. Replies are parsed to a
+  letter (bare letter, leading letter, "the answer is B", or the one option named in
+  words, never a negated one); anything else is unparsed, scored wrong and counted.
+  Unadjusted p-values, in-sample baseline: descriptive only. A model that perceives motion should beat the
+  baseline on real clips for motion questions and drop on shuffled ones.
+
 ## Stage 2: training screen
 
 Every run: XQC paper defaults on Walker2d-v5, `NUM_SEEDS=10` seeds trained
@@ -380,7 +444,7 @@ cause and rerun the stage launcher, which resumes it from its checkpoint.
 |---|---|
 | `common.sh` | defaults (`MULTIAUX_ROOT`, `MULTIAUX_REPO`), job submission with settings / DONE / queued checks, active-job, GPU-allocation and HF-snapshot helpers |
 | `select_parents.py` | Stage 1 parent selection (stdlib only) |
-| `capture.sbatch` | Stage 1 rollout captures (GPU, EGL) |
+| `capture.sbatch` | Stage 1 rollout captures (GPU, EGL); `CAPTURE_ROOT` and other roles for the probe |
 | `emit.sbatch` | Stage 1 library emission (Gemma-3-27B) + analysis |
 | `analyze_libraries.py` | Stage 1 report and picks |
 | `launch_stage1.sh`, `launch_stage2a.sh`, `launch_stage2b.sh`, `launch_stage3.sh` | stage launchers |
@@ -388,6 +452,10 @@ cause and rerun the stage launcher, which resumes it from its checkpoint.
 | `probe.sbatch` | mechanism probe over a stage (`sota/XQC/probe_components.py`) |
 | `analyze_screen.py` | Stage 2 paired statistics, decisions, report |
 | `status.sh` | one-screen status |
+| `select_probe_genes.py` | perception probe: stratified gene pick (stdlib only) |
+| `probe_vlm.sbatch` | perception probe for one model (`src/vlm_probe.py`) + its report |
+| `analyze_probe.py` | perception probe report across models (stdlib only) |
 
 Tests: `sota/XQC/tests/test_multiaux_analysis.py` (XQC venv;
 `MULTIAUX_E2E=1` also trains tiny local runs through `train_arm.sbatch`).
+Perception probe: `sota/XQC/tests/test_vlm_probe.py` (mock backend, no torch).
