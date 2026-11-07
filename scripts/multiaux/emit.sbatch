@@ -120,6 +120,14 @@ if command -v module >/dev/null 2>&1; then
 fi
 command -v uv >/dev/null 2>&1 || ma_die "uv not found (module load uv)"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true
+# The observer env resolves a current torch, whose CUDA builds ship no kernels for
+# pre-Ampere GPUs (V100 sm_70, RTX6000 sm_75): the model loads, then the first
+# generate fails with "no kernel image is available". Refuse those nodes up front.
+MIN_COMPUTE_CAP="${MIN_COMPUTE_CAP:-8.0}"
+CAP=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d ' ')
+if [ -n "$CAP" ] && awk -v c="$CAP" -v m="$MIN_COMPUTE_CAP" 'BEGIN { exit !(c + 0 < m + 0) }'; then
+    ma_die "GPU compute capability $CAP < $MIN_COMPUTE_CAP: current torch has no kernels for it; submit with -C \"gpu-a100|gpu-a40|gpu-l40s|gpu-h100|gpu-h200\""
+fi
 
 export TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
