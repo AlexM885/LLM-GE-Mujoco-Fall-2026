@@ -19,6 +19,7 @@ from utils.print_utils import box_print
 from llm_utils import (chunk_interface_problem, split_file, submit_mixtral, submit_mixtral_hf,
                        llm_code_qc, str2bool, generate_augmented_code, 
                        extract_note, clean_code_from_llm, retrieve_base_code)
+import aux_weights
 
 def validate_generated_chunk(code_from_llm):
     """Reject common invalid patterns as defined by config"""
@@ -31,15 +32,43 @@ def validate_generated_chunk(code_from_llm):
         #if FORBIDDEN_PATTERNS not defined return true
         return True, ""
 
+def write_child(output_filename, parts):
+    output_file = Path(output_filename)
+    output_file.parent.mkdir(exist_ok=True, parents=True)
+    output_file.write_text('# --OPTION--'.join(parts))
+    box_print(f"Python code saved to {os.path.basename(output_filename)}", print_bbox_len=120, new_line_end=False)
+    print('Job Done')
+
+
+def mutate_reward_weights(parts, augment_idx, output_filename):
+    """Mutate a multi-aux gene's get_reward_kwargs() chunk numerically; no LLM call.
+
+    The reward-weight chunk is never shown to an LLM (src/aux_weights.py says
+    why and how it is mutated instead). The child's header logs the change.
+    """
+    sigma = globals().get("AUX_WEIGHT_SIGMA", 0.5)
+    child = aux_weights.mutate_reward_parts(parts, augment_idx, sigma, output_filename)
+    problem = chunk_interface_problem(parts[augment_idx], child[augment_idx])
+    if problem:
+        raise aux_weights.RewardChunkError(f"mutated reward chunk is broken: {problem}")
+    print(f"Reward-weight chunk mutated numerically (sigma={sigma:g}), no LLM call:", flush=True)
+    print(child[0].split("# --PROMPT LOG--")[0], flush=True)
+    write_child(output_filename, child)
+
+
 def augment_network(input_filename='network.py', output_filename='network_x.py', template_txt=None,
-                    top_p=0.15, llm_model=LLM_DEEPSEEK, temperature=0.1, apply_quality_control=False):
+                    top_p=0.15, llm_model=LLM_LLAMA3, temperature=0.1, apply_quality_control=False):
     
     print(f'Loading {input_filename} code')
     print('Using')
     parts = split_file(input_filename)
-    augment_idx = np.random.randint(1, len(parts))
-    # select code to be augmented randomly 
+    # select code to be augmented randomly (the same draw as randint(1, len(parts))
+    # unless frozen reward weights, LLMGE_AUX_WEIGHT_SIGMA=0, are left out)
+    candidates = aux_weights.mutable_chunk_indices(parts, globals().get("AUX_WEIGHT_SIGMA", 0.5))
+    augment_idx = candidates[np.random.randint(len(candidates))]
     code2llm = parts[augment_idx]
+    if aux_weights.is_reward_chunk(code2llm):
+        return mutate_reward_weights(parts, augment_idx, output_filename)
     # prompt_templates = glob.glob(f'{ROOT_DIR}/templates/FixedPrompts/*/*.txt')
     # template_path = np.random.choice(prompt_templates)
     # template_path = f'{ROOT_DIR}/templates/{fname}'
@@ -72,24 +101,16 @@ def augment_network(input_filename='network.py', output_filename='network_x.py',
     # A chunk that drops or renames the gene's functions would only fail its
     # training job. Write no child instead: without "Job Done" the controller
     # counts the mutation as failed and keeps the parent (no GPU job, no budget).
-    problem = chunk_interface_problem(code2llm, code_from_llm)
+    # Reward weights are evolved numerically only, so an LLM chunk may not add them.
+    problem = chunk_interface_problem(code2llm, code_from_llm) or (
+        aux_weights.is_reward_chunk(code_from_llm) and "generated chunk defines get_reward_kwargs")
     if problem:
         print(f"Rejected generated chunk: {problem}. No child written.", flush=True)
         return
 
     note_txt = extract_note(code2llm)
     parts[augment_idx] = f"\n{note_txt}{code_from_llm}\n"
-    # prompt_log = f'# Parent Prompt: {template_path} Root Code: {input_filename}\n'
-    # python_network_txt = prompt_log + '# --OPTION--'.join(parts)
-    python_network_txt = '# --OPTION--'.join(parts)
-    # Write the text to the file
-    output_file = Path(output_filename)
-    output_file.parent.mkdir(exist_ok=True, parents=True)
-    output_file.write_text(python_network_txt)
-
-        
-    box_print(f"Python code saved to {os.path.basename(output_filename)}", print_bbox_len=120, new_line_end=False)
-    print('Job Done')
+    write_child(output_filename, parts)
 
 
     

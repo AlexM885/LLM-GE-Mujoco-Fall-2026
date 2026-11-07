@@ -64,8 +64,9 @@ def get_llm_code_generator(llm_model):
         elif llm_model == LLM_LLAMA3:
             llm_code_generator = submit_llama3_hf
         else:
-            print("NO LLM SPECIFIED: USING DEEPSEEK")
-            llm_code_generator = submit_deepseek
+            # DeepSeek/Qwen are not allowed models for this team; default to Llama 3.
+            print("NO LLM SPECIFIED: USING LLAMA3")
+            llm_code_generator = submit_llama3_hf
         qc_func = llm_code_qc
     else:
         if llm_model == LLM_MIXTRAL:

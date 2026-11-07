@@ -129,13 +129,13 @@ class TestParsing:
                 "aux_reward_code": 42, "lam": 0.1, "rationale": "x",
             }))
 
-    def test_lam_clamped_to_unit_range(self):
+    def test_lam_clamped_to_wrapper_cap(self):
         resp = json.dumps({
             "aux_reward_code": "def aux_reward(obs, action, info):\n    return 0.0\n",
             "lam": 99.0, "rationale": "x",
         })
         parsed = m.parse_vlm_aux_response(resp)
-        assert parsed["lam"] == 1.0
+        assert parsed["lam"] == 5.0  # wrapper cap (AuxRewardWrapper.MAX_LAM)
 
     def test_bad_lam_rejected(self):
         with pytest.raises(ValueError):

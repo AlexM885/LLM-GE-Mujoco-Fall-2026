@@ -1,7 +1,7 @@
 """LLM crossover with the chunk-index fix (for the matched MESB vs fixed-grid runs).
 
 Same command line, prompts, helpers and random draws as ``src/llm_crossover.py``
-(which is not modified). The only difference: the original enumerates
+(left as it was, apart from refusing multi-aux genes). The difference: the original enumerates
 ``parts_x[1:]`` from 0 and then writes the LLM's answer to ``parts_x[augment_idx]``,
 one chunk *before* the chunk it showed the LLM. For XQC genes that overwrites
 the ``ALGO = "xqc"`` header, so every crossover child fails the trainer's check
@@ -10,6 +10,12 @@ Here the answer is written back to the chunk that was shown.
 
 ``generate_augmented_code`` receives the same index argument as in the
 original (the 0-based position among ``parts_x[1:]``).
+
+Multi-aux genes (LLMGE_MULTI_AUX): when the chunk drawn is the
+get_reward_kwargs() reward-weight chunk, no LLM is called; the weights of
+x and y are crossed numerically (src/aux_weights.py, uniform per component)
+and any directional prompt is not used for this child. The LLM is never
+shown that chunk.
 
     uv run python src/llm_crossover_fixed.py X.py Y.py OUT.py --top_p 0.1 \\
         --temperature 0.07 --apply_quality_control False --llm_model llama3
@@ -26,7 +32,8 @@ for path in (SRC_DIR, REPO_ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-import llm_crossover  # noqa: E402  (the team's module, unchanged)
+import aux_weights  # noqa: E402
+import llm_crossover  # noqa: E402  (the team's module)
 from cfg.constants import ROOT_DIR  # noqa: E402
 from llm_utils import (chunk_interface_problem, extract_note,  # noqa: E402
                        generate_augmented_code, split_file, str2bool)
@@ -44,6 +51,19 @@ def augment_network_fixed(input_filename_x, input_filename_y, output_filename,
     for x, y, chunk_idx in parts:
         if x.strip() != y.strip():
             break
+
+    if aux_weights.is_reward_chunk(x) or aux_weights.is_reward_chunk(y):
+        parts_x = aux_weights.crossover_reward_parts(parts_x, parts_y, chunk_idx, output_filename)
+        problem = chunk_interface_problem(x, parts_x[chunk_idx])
+        if problem:
+            raise aux_weights.RewardChunkError(f"crossed reward chunk is broken: {problem}")
+        print("Reward-weight chunk crossed numerically, no LLM call:", flush=True)
+        print(parts_x[0].split("# --PROMPT LOG--")[0], flush=True)
+        llm_crossover.write_augmented_code(output_filename, parts_x, parts_y)
+        box_print(f"Python code saved to {os.path.basename(output_filename)}",
+                  print_bbox_len=120, new_line_end=False)
+        print('Job done')
+        return
 
     if template_txt:
         # A prompt written for this child (the directional emitter's): two
@@ -63,7 +83,8 @@ def augment_network_fixed(input_filename_x, input_filename_y, output_filename,
         code_from_llm = txt2llm
     # Same guard as llm_mutation.py: no child if the chunk breaks the gene
     # (the controller then counts the crossover as failed and keeps the parent).
-    problem = chunk_interface_problem(x, code_from_llm)
+    problem = chunk_interface_problem(x, code_from_llm) or (
+        aux_weights.is_reward_chunk(code_from_llm) and "generated chunk defines get_reward_kwargs")
     if problem:
         print(f"Rejected generated chunk: {problem}. No child written.", flush=True)
         return

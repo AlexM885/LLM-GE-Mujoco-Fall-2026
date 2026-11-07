@@ -57,6 +57,12 @@ from sota.MujocoRL.mesb_logging import (EVALUATION_COLUMNS, METRIC_COLUMNS, RunP
                                         write_snapshot)
 from sota.MujocoRL.results_io import DESCRIPTOR_KEYS, EvaluationOutcome, read_outcome  # noqa: E402
 from src.cfg import run_options  # noqa: E402
+
+if run_options.MULTI_AUX:
+    # The MESB variation operators (src/mesb_llm_operator.py) show any gene chunk
+    # to the LLM, including get_reward_kwargs, whose weights must only change by
+    # the numeric operators in src/aux_weights.py (run_improved.py path).
+    raise SystemExit("run_mesb.py does not support LLMGE_MULTI_AUX; use run_improved.py")
 from src.step_milestones import append_milestone, due_milestones  # noqa: E402
 
 SELECTION_MODES = ("nsga2", "mesb-shadow", "mesb")

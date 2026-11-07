@@ -1,8 +1,9 @@
 <<ROLE_PREAMBLE>>
 
 You are producing a short auxiliary reward function that will shape the
-training reward of a HalfCheetah-v4 policy during TD3 learning. The
-policy's EVALUATION reward is unchanged: the auxiliary term can only
+training reward of a HalfCheetah-v4 policy during off-policy (TD3 / XQC)
+learning; lam scales your aux_reward before it is added to the training
+reward. The policy's EVALUATION reward is unchanged: the auxiliary term can only
 accelerate or guide learning, never inflate the reported fitness. Your
 output will be executed inside a strict sandbox (whitelisted numpy +
 arithmetic only).
@@ -27,58 +28,27 @@ Action (6 floats, each in [-1, 1]):
   action[3:6] front-leg torques (thigh, shin, foot)
 
 info dict available each step:
-  info["reward_forward"]  per-step forward velocity reward
+  info["reward_run"]      per-step forward velocity reward
   info["reward_ctrl"]     per-step torque cost (negative)
   info["x_position"]      current torso x position
   info["x_velocity"]      forward velocity (same as obs[8])
 
 Base HalfCheetah reward already contains forward velocity minus 0.1 *
-squared torque. Your aux_reward should contribute a DIFFERENT,
-orthogonal signal that the base reward does NOT already encode --- e.g.
-gait regularity, body-pitch stability, inter-leg coordination,
-back-vs-front leg balance, stride period, posture smoothness,
-energy-per-distance. Do NOT duplicate the base reward (forward velocity
-or torque cost).
+squared torque, and episodes never end early. Your aux_reward should
+contribute a DIFFERENT signal that the base reward does NOT already
+encode. Do NOT duplicate the base reward (forward velocity or torque
+cost). Decide what to shape from what you see in the rollouts: pick a
+behaviour the top parents get right and the bottom parents get wrong.
 
-STRONG PREFERENCE: write the aux_reward as a BONUS (positive values when
-the policy is doing the right thing), not a PENALTY (negative values
-scaled by the degree of a failure). A pure penalty like
-``-float(np.square(obs[10]))`` creates a local optimum where the policy
-can minimise the penalty by not moving --- we have measured this failure
-mode on Walker2d-v5 TD3 under this exact setup. A bounded bonus like
-``float(np.exp(-np.square(obs[10])))`` (which is 1 when the pitch rate
-is zero and decays smoothly as it grows) has the same shaping gradient
-at small values of the quantity being shaped, but is never worse than
-returning zero, so it cannot create a stand-still trap. When in doubt,
-convert ``-f(x)`` into ``np.exp(-f(x))`` or a clipped
-``max(0.0, 1.0 - f(x))`` form.
+BONUS, NOT PENALTY: write the aux_reward as a bounded bonus that is
+largest when the policy is doing the right thing and never below zero,
+not as a penalty that is negative in proportion to a failure. A penalty
+creates a local optimum where the policy avoids it by not moving (a
+stand-still trap); a non-negative bonus is never worse than returning
+zero, so it cannot. Keep the value roughly within [0, 1].
 
-AUX INGREDIENT GUIDANCE (critical for HalfCheetah-v4 specifically)
-
-Avoid these failure patterns that we have measured as NEUTRAL or
-COUNTERPRODUCTIVE on HalfCheetah-v4 XQC at N=20 paired seeds:
-- ``exp(-sum(obs[11:17]**2))`` (joint-velocity smoothness) — hurts because
-  fast running on HC REQUIRES large joint velocities.
-- ``exp(-sum|obs[2:5] - obs[5:8]|)`` (back-vs-front leg symmetry) —
-  neutral because HC's natural fast gait is already approximately
-  symmetric; this bonus adds no useful gradient.
-- Any penalty-form (``-f(x)``) — see stand-still trap note above.
-
-Prefer these ingredient families instead:
-- Forward progress Φ(s), e.g.
-    def aux_reward(obs, action, info):
-        v = float(info["x_velocity"])
-        return float(np.tanh(v / 4.0))
-  — a saturating forward-velocity bonus, bounded in [-1, 1]. Under
-  centering + PBRS wrapping this becomes γ·Φ(s')−Φ(s) which is a credit-
-  assignment signal aligned with the base reward (Ng, Harada, Russell
-  1999 Theorem 1: this preserves the optimal policy).
-- Stride-rhythm bonus: reward out-of-phase back/front leg rotor-foot
-  angle, e.g. ``np.sin(obs[4] - obs[7])``, which encodes the alternating
-  leg phase of a running gait.
-- Height-stability bonus bounded by exp(-|obs[0]|): rewards keeping the
-  torso near its rest height while running (not standing still, because
-  the base reward dominates there).
+Also avoid anything that pays most for keeping still or for slow joints:
+fast running needs large joint velocities.
 
 GENERATION CONTEXT
 <<GEN_CONTEXT>>
@@ -109,45 +79,12 @@ SANDBOX RULES (strict; snippet is rejected on any violation)
 - The return value is clipped into [-10, 10] by the sandbox, so lam is
   the only knob that controls the shaping magnitude.
 
-FEW-SHOT LIBRARY (diverse BONUS-form patterns; prefer this shape)
-Example A (back-vs-front leg symmetry bonus; peaks when leg angles mirror):
-    def aux_reward(obs, action, info):
-        asym = float(np.sum(np.abs(obs[2:5] - obs[5:8])))
-        return float(np.exp(-asym))
-
-Example B (pitch-stability bonus; peaks when body is level and still):
-    def aux_reward(obs, action, info):
-        return float(np.exp(-np.square(obs[10])))
-
-Example C (energetic efficiency bonus; rewards forward velocity per unit torque):
-    def aux_reward(obs, action, info):
-        effort = float(np.sum(np.square(action))) + 1e-3
-        return float(max(0.0, obs[8])) / effort
-
-Example D (stride-rhythm bonus; peaks when back and front legs alternate):
-    def aux_reward(obs, action, info):
-        back_rhy = float(np.sum(obs[11:14]))
-        front_rhy = float(np.sum(obs[14:17]))
-        return float(np.exp(-np.square(back_rhy + front_rhy)))
-
-Example E (joint-velocity smoothness bonus; peaks when all joint velocities small):
-    def aux_reward(obs, action, info):
-        jv = float(np.sum(np.square(obs[11:17])))
-        return float(np.exp(-0.1 * jv))
-
-All five examples are BONUSES in [0, 1]. Note the pattern: identify the
-quantity you want shaped, write it so zero deviation gives the maximum
-value, and use ``np.exp(-...)`` or ``max(0, 1-...)`` to make it a
-non-negative shaping term with the same local gradient as the equivalent
-penalty but without the stand-still trap. Pick a signal the parent
-contrast says the bottom parents are failing on.
-
 OUTPUT FORMAT (strict JSON, no prose outside the JSON object)
 {
   "aux_reward_code": "def aux_reward(obs, action, info):\n    ...\n    return <float>\n",
-  "lam": <float in [0.01, 1.0]>,
-  "anneal_steps": <int, 0 for no anneal, else fraction of training to decay over>,
-  "rationale": "<2-3 sentences: what failure mode in the bottom parents your snippet targets, why your bonus-form avoids the stand-still trap, and why it is orthogonal to the base reward>"
+  "lam": <float in [0.01, 5.0]>,
+  "anneal_steps": <int: 0 for a constant lam, else the number of environment steps over which lam decays linearly to 0>,
+  "rationale": "<2-3 sentences: what failure mode in the bottom parents your snippet targets, why it is a bonus that cannot reward standing still, and why it is not already in the base reward>"
 }
 
 Return nothing else.

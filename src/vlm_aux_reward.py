@@ -3,12 +3,13 @@
 Reads the cached rollouts of a small, contrastive set of parents from the
 current MAP-Elites archive (top-performers and bottom-performers), hands
 them to a vision-language model as a single multi-image prompt, and asks
-for a short Python snippet that would shape TD3 training reward in a way
-orthogonal to Walker2d-v5's base reward.
+for a short Python snippet that would shape the training reward (TD3 or
+XQC) in a way orthogonal to the robot's base reward. The robot named in the
+prompt, and the template used, follow VLM_ENV_ID (else MUJOCO_ENV_ID).
 
 Design decisions:
 
-- One VLM call per generation (not per parent). Downstream TD3 training
+- One VLM call per generation (not per parent). Downstream training
   for every child in the generation uses the same snippet. This matches
   Eureka's reward-code-per-generation granularity and keeps VLM cost
   O(generations) rather than O(population).
@@ -38,6 +39,7 @@ import argparse
 import datetime as _dt
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -78,12 +80,30 @@ AUX_REWARD_SCHEMA = "aux-reward-cache-v1"
 AUX_REWARD_PROMPT_REVISION = "v2-bonus"
 TEMPLATE_ROOT = os.path.join(REPO_ROOT, "templates", "AuxReward")
 
-ROLE_PREAMBLE = (
-    "You are a reward-code co-designer for MuJoCo Walker2d-v5 TD3 training. "
-    "Your output is executed inside an AST-whitelisted sandbox and only "
-    "shapes training reward; it never affects reported fitness. Be concise "
-    "and return strict JSON only."
-)
+#: Largest lam the trainers apply (AuxRewardWrapper.MAX_LAM in
+#: sota/MujocoRL/aux_reward_wrapper.py, which needs gymnasium, absent from the
+#: VLM environment). Proposals are clamped to [0, MAX_LAM].
+MAX_LAM = 5.0
+#: lam the trainers use when the record has none (train_rl_vlm.DEFAULT_LAM).
+DEFAULT_LAM = 0.1
+#: Overrides the record's lam in training (run_options.VLM_AUX_LAM).
+LAM_ENV = "LLMGE_AUX_REWARD_LAM"
+ANNEAL_ENV = "LLMGE_AUX_REWARD_ANNEAL"
+
+
+def env_id() -> str:
+    """The run's gymnasium env id ("" when the caller did not say)."""
+    return (os.environ.get("VLM_ENV_ID") or os.environ.get("MUJOCO_ENV_ID") or "").strip()
+
+
+def role_preamble() -> str:
+    task = f"MuJoCo {env_id()}" if env_id() else "MuJoCo locomotion"
+    return (
+        f"You are a reward-code co-designer for {task} reinforcement-learning "
+        "training. Your output is executed inside an AST-whitelisted sandbox and "
+        "only shapes training reward; it never affects reported fitness. Be "
+        "concise and return strict JSON only."
+    )
 
 #: Zero-aux fallback snippet installed when the VLM cannot produce a valid
 #: one. Returning 0.0 makes the wrapper a passthrough.
@@ -151,7 +171,8 @@ def build_user_text(
         gen_lines.append(f"- best fitness so far: {best_so_far:.2f}")
     if archive_coverage is not None:
         gen_lines.append(f"- archive cells occupied: {archive_coverage}")
-    gen_lines.append(f"- env: Walker2d-v5, max rollout 1000 steps")
+    gen_lines.append(f"- env: {env_id()}, max rollout 1000 steps" if env_id()
+                     else "- max rollout 1000 steps")
     gen_block = "\n".join(gen_lines) if gen_lines else "  (no generation context)"
 
     top_block = (
@@ -172,7 +193,7 @@ def build_user_text(
     reflection_block = _reflection_block(reflection)
 
     text = template
-    text = text.replace("<<ROLE_PREAMBLE>>", ROLE_PREAMBLE)
+    text = text.replace("<<ROLE_PREAMBLE>>", role_preamble())
     text = text.replace("<<GEN_CONTEXT>>", gen_block)
     text = text.replace("<<TOP_PARENTS>>", top_block)
     text = text.replace("<<BOTTOM_PARENTS>>", bot_block)
@@ -194,9 +215,14 @@ def _reflection_block(reflection: dict | None) -> str:
         lines.append("    code:")
         for line in code.splitlines():
             lines.append("      " + line)
-    lam = reflection.get("lam")
-    if lam is not None:
-        lines.append(f"    lam used: {lam}")
+    lam, source = effective_lam(reflection)
+    lines.append(f"    lam training used: {lam:g} ({source})")
+    try:  # the trainers' rule again: LLMGE_AUX_REWARD_ANNEAL overrides the record
+        anneal = int(os.environ[ANNEAL_ENV])
+    except (KeyError, ValueError):
+        anneal = reflection.get("anneal_steps")
+    if isinstance(anneal, (int, float)) and anneal > 0:
+        lines.append(f"    lam decayed linearly to 0 over {int(anneal)} environment steps")
     rationale = reflection.get("rationale")
     if rationale:
         lines.append(f"    rationale: {rationale}")
@@ -212,6 +238,28 @@ def _reflection_block(reflection: dict | None) -> str:
         "substantially different signal this time; do not repeat the same "
         "snippet verbatim.")
     return "\n".join(lines)
+
+
+def effective_lam(record: dict) -> tuple[float, str]:
+    """The lam the trainers applied with ``record``, and where it came from.
+
+    Same rule as the trainers (train_rl_vlm.py, xqc/envs/envs.py): a numeric
+    LLMGE_AUX_REWARD_LAM overrides the record's lam, else the record's, else
+    DEFAULT_LAM; AuxRewardWrapper then caps it at MAX_LAM.
+    """
+    override = os.environ.get(LAM_ENV, "").strip()
+    try:
+        lam, source = float(override), f"the run's {LAM_ENV} override, not your proposal"
+    except ValueError:
+        proposed = record.get("lam")
+        if isinstance(proposed, (int, float)) and not isinstance(proposed, bool):
+            lam, source = float(proposed), "your proposal"
+        else:
+            lam, source = DEFAULT_LAM, "default; the record had none"
+    capped = max(-MAX_LAM, min(MAX_LAM, lam))
+    if capped != lam:
+        source += f", capped from {lam:g} at {MAX_LAM:g}"
+    return capped, source
 
 
 # --------------------------------------------------------------------------- #
@@ -241,6 +289,8 @@ def parse_vlm_aux_response(text: str) -> dict:
         lam = float(obj.get("lam"))
     except (TypeError, ValueError) as exc:
         raise ValueError("lam must be a float") from exc
+    if not math.isfinite(lam):
+        raise ValueError("lam must be a finite number")
     anneal = obj.get("anneal_steps", 0)
     try:
         anneal = int(anneal) if anneal is not None else 0
@@ -248,7 +298,7 @@ def parse_vlm_aux_response(text: str) -> dict:
         anneal = 0
     return {
         "aux_reward_code": _normalize_code(code),
-        "lam": max(0.0, min(1.0, lam)),
+        "lam": max(0.0, min(MAX_LAM, lam)),
         "anneal_steps": max(0, anneal),
         "rationale": str(obj.get("rationale") or "").strip(),
     }
@@ -273,8 +323,8 @@ def _normalize_code(code: str) -> str:
 # Emission pipeline
 # --------------------------------------------------------------------------- #
 def _frame_subset(frame_files: list[str], max_frames: int) -> list[str]:
-    """Pick ``max_frames`` evenly spaced frames from the capture."""
-    if not frame_files:
+    """Pick ``max_frames`` evenly spaced frames from the capture (none for 0)."""
+    if not frame_files or max_frames <= 0:
         return []
     if len(frame_files) <= max_frames:
         return list(frame_files)
@@ -498,7 +548,7 @@ def _call_observer(
     if observer is None:
         raise RuntimeError("hf backend requires an initialised HFObserver")
     return observer.observe(
-        system_prompt=ROLE_PREAMBLE,
+        system_prompt=role_preamble(),
         user_text=user_text,
         frame_files=frames,
         mode="visual" if frames else "text",

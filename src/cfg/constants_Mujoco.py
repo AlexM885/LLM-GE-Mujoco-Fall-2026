@@ -171,6 +171,20 @@ EVAL_NO_PROGRESS_TIMEOUT_SECONDS = int(os.getenv("LLMGE_EVAL_NO_PROGRESS_TIMEOUT
 if SEED == "xqc":
     SOTA_ROOT = os.path.join(ROOT_DIR, "sota/XQC/llmge")
     SEED_NETWORK = os.path.join(SOTA_ROOT, "network.py")
+    if MULTI_AUX:
+        #: Multi-aux runs start from a seed gene with a get_reward_kwargs()
+        #: chunk for the run's library (src/make_multiaux_seed.py), not from
+        #: the plain XQC seed: no default, a wrong seed fails every gene.
+        SEED_NETWORK = os.getenv("LLMGE_SEED_NETWORK", "").strip()
+        if not SEED_NETWORK:
+            raise ValueError("LLMGE_MULTI_AUX needs LLMGE_SEED_NETWORK, the seed gene with the reward "
+                             "weights: python src/make_multiaux_seed.py --library $LLMGE_AUX_LIBRARY "
+                             "--out <path>")
+        # Relative to the repo root, like LLMGE_AUX_LIBRARY; absolute either way,
+        # since the LLM jobs and the driver run from different directories.
+        SEED_NETWORK = os.path.join(ROOT_DIR, os.path.expanduser(SEED_NETWORK))
+        if not os.path.isfile(SEED_NETWORK):
+            raise FileNotFoundError(f"LLMGE_SEED_NETWORK={SEED_NETWORK}: no such file")
     VARIANT_DIR = os.path.join(SOTA_ROOT, "models")
     TRAIN_FILE = "sota/XQC/train_xqc_gene.py"
     DEFAULT_PROMPT_GROUP = "Mujoco/XQC"
@@ -204,8 +218,9 @@ elif USE_VLM:
     #: generation's VLM-shaped reward and evaluates on the plain one.
     TRAIN_FILE = "sota/MujocoRL/train_rl_vlm.py"
 #: run_improved.py puts aux_reward_shell_prefix(<this generation's VLM file>)
-#: in front of EVAL_RUNLINE for every evaluation job: it sets the aux-reward
-#: variables when the VLM is on and clears them otherwise.
+#: in front of EVAL_RUNLINE for every evaluation job: it exports the multi-aux
+#: library and mode (MULTI_AUX), or the VLM file (USE_VLM), and clears the
+#: aux-reward variables it does not set.
 #: Run budget in genes: TOTAL_TIMESTEPS over what one gene of this seed trains
 #: (STEPS_PER_GENE in run_options.py: 500k for TD3, 100k x 3 seeds for XQC).
 MAX_SUCCESSFUL_EVALS = TOTAL_TIMESTEPS // STEPS_PER_GENE if TOTAL_TIMESTEPS else 0

@@ -48,7 +48,8 @@ while read -r GENE KIND MODEL; do
     if [ "$KIND" = xqc ]; then
         ( export XQC_REPO="$PWD"; set +u; source sota/XQC/pace/env.sh; set -u
           python sota/XQC/capture_xqc_rollout.py --run-dir "$MODEL" --seed-index 0 \
-              --env "$VLM_ENV_ID" --out-dir "$OUT" --episodes 2 --max-steps 1000 ) \
+              --env "$VLM_ENV_ID" --out-dir "$OUT" --episodes 1 --max-steps 1000 \
+              --frame-mode clip --clip-start 400 --clip-frames 16 --clip-stride 8 --recolor-legs ) \
         || echo "[capture] $GENE failed"
     else
         env -u VIRTUAL_ENV uv run --isolated --project sota/MujocoRL/eval_env \

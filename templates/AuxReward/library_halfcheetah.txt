@@ -1,0 +1,111 @@
+HALFCHEETAH AUXILIARY REWARD LIBRARY
+
+You are designing a small library of auxiliary reward components that help an
+off-policy reinforcement-learning agent learn to control the MuJoCo HalfCheetah
+robot. HalfCheetah is a planar running robot: a torso with a back leg and a
+front leg, each leg with a thigh joint, a shin joint and a foot joint. It moves
+in the vertical x-z plane, and forward is +x.
+
+HOW THE COMPONENTS ARE USED
+Each component is a state potential Phi(s): it looks only at the current state
+and returns a number in [0, 1], where a higher value means a more desirable
+state. During training only, the reward of every transition s -> s' becomes
+
+    r + (sum over components k of) w_k * (gamma * Phi_k(s') - Phi_k(s))
+
+where gamma is the learner's discount factor (close to 1). This is
+potential-based reward shaping: the agent is paid for moving into better states
+and charged for leaving them, merely staying in a good state earns nothing, and
+the shaping does not change which policy is optimal. It only changes how
+quickly good behaviour is found. The weights w_k >= 0 are tuned separately by
+an evolutionary search, so do not scale a component yourself; make each one use
+the [0, 1] range across the states the cheetah actually visits. Values outside
+[0, 1] are clipped during training.
+
+WHAT IS BEING OPTIMISED
+A policy's fitness is the plain HalfCheetah return, measured without your
+components: each step pays the forward velocity minus 0.1 times the squared
+joint torques. There is no early termination: every episode lasts 1000 steps,
+even if the cheetah flips over. Components cannot change what is optimised.
+They help only if they encode intermediate qualities that a policy must get
+right on the way to running fast, and that the plain reward pays for weakly or
+late.
+
+WHAT A COMPONENT MAY READ
+obs, HalfCheetah (17 floats):
+  obs[0]      torso height relative to its starting height (m)
+  obs[1]      torso angle (pitch, rad); 0 is level
+  obs[2]      back thigh joint angle (rad)
+  obs[3]      back shin joint angle (rad)
+  obs[4]      back foot joint angle (rad)
+  obs[5]      front thigh joint angle (rad)
+  obs[6]      front shin joint angle (rad)
+  obs[7]      front foot joint angle (rad)
+  obs[8]      torso forward velocity (m/s)
+  obs[9]      torso vertical velocity (m/s)
+  obs[10]     torso angular velocity (pitch rate, rad/s)
+  obs[11:14]  back thigh, shin, foot joint angular velocities (rad/s)
+  obs[14:17]  front thigh, shin, foot joint angular velocities (rad/s)
+<<INFO>>
+action: must NOT be read. A potential depends on the state only; a component
+that mentions action is discarded.
+
+Timing: one env step is 0.05 s, so an episode lasts 50 s.
+
+Values seen in the states recorded from the parents below (5th percentile,
+median, 95th percentile):
+<<STATE_RANGES>>
+
+THE EVIDENCE
+Several trained policies ("parents") were rolled out. The top group reached
+high fitness and the bottom group low fitness. P1, P2, ... are neutral labels.
+
+<<IMAGES>>
+
+Telemetry per parent and episode:
+<<TELEMETRY>>
+
+YOUR TASK
+Compare the top and bottom groups and write exactly <<N_COMPONENTS>> components.
+Each one should target a different behavioural difference between the groups
+that the evidence actually shows (for example in body attitude, leg
+coordination, stride, foot placement, rhythm, or flipping and stalling): high
+in states that resemble the top group, low in states that resemble the bottom
+group's problems. Make the components distinct from one another: measure
+different quantities or different aspects of the motion, not rescaled versions
+of the same thing.
+
+Fields of every component:
+  "name": snake_case identifier: lowercase letters, digits and underscores,
+          starting with a letter, at most 32 characters, unique in the library.
+  "description": one sentence saying which state quality the potential
+          measures and when it is high.
+  "evidence": <<EVIDENCE_RULE>>
+  "code": the complete Python source of the component as one JSON string,
+          with \n between lines.
+
+CODE CONTRACT (a component that breaks any rule is discarded)
+- Exactly one top-level function, with exactly this signature:
+      def aux_reward(obs, action, info):
+- It ends with an explicit return of one float.
+- Allowed names: np (numpy), restricted to np.abs, np.clip, np.cos, np.dot,
+  np.exp, np.float32, np.float64, np.hypot, np.linalg.norm, np.log, np.log1p,
+  np.maximum, np.mean, np.minimum, np.negative, np.pi, np.power, np.prod,
+  np.sign, np.sin, np.sqrt, np.square, np.sum, np.tanh, np.where; the builtins
+  abs, float, int, len, min, max, sum; the arguments; and local variables.
+- Allowed statements: assignments to local variable names, if/else, return.
+  Expressions may use arithmetic, comparisons, conditional expressions, and
+  indexing or slicing of obs.
+- Not allowed: imports, for/while loops, comprehensions, lambdas, nested
+  functions, classes, try/with/raise/assert, attribute access on anything
+  except np, names that start with an underscore, assigning into obs or info,
+  reading action.
+- Keep each function short.
+- Checks on the recorded states: a component is discarded if it raises an
+  error or returns NaN/inf on more than 1% of states, if more than 5% of its
+  values fall outside [0, 1], or if it is (nearly) constant.
+
+OUTPUT
+Return one JSON object and nothing else (no prose, no markdown fences), with
+exactly <<N_COMPONENTS>> entries in the list:
+{"components": [{"name": "...", "description": "...", "evidence": "...", "code": "..."}]}

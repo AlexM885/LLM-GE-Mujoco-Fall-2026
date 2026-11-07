@@ -19,6 +19,7 @@ from deap.tools import HallOfFame, ParetoFront
 from functools import partial
 from src.utils.print_utils import print_population, print_scores, box_print, print_job_info
 from src.llm_utils import split_file, retrieve_base_code
+from src import aux_weights
 from src.step_milestones import append_milestone, due_milestones, milestone_label
 from src.cfg.constants import *
 from src.cfg import constants
@@ -91,6 +92,10 @@ GENE_JOB_TIME = globals().get("GENE_JOB_TIME", "")
 # crossover children of xqc_island_run2 were invalid). LLMGE_FIX_CROSSOVER=0 restores it.
 CROSSOVER_SCRIPT = ('src/llm_crossover_fixed.py' if os.getenv("LLMGE_FIX_CROSSOVER", "1") == "1"
                     else 'src/llm_crossover.py')
+# The seed gene. SEED_NETWORK is absolute in the Mujoco constants (a multi-aux
+# run's LLMGE_SEED_NETWORK included); os.path.join keeps an absolute path and
+# reads a relative one from SOTA_ROOT, as the old f'{SOTA_ROOT}/{SEED_NETWORK}' did.
+SEED_GENE_PATH = os.path.join(SOTA_ROOT, SEED_NETWORK)
 
 def print_ancestry(data):
     for gene in data.keys():
@@ -189,12 +194,18 @@ def generate_template(PROB_EOT, GEN_COUNT, TOP_N_GENES, SOTA_ROOT, SEED_NETWORK,
     mutation_type : str
         The type of mutation generated
     """
+    parts = []
     if (PROB_EOT > np.random.uniform()) and (GEN_COUNT > 0):
-        print("\t‣ EoT")
         top_gene = np.random.choice([x[0] for x in TOP_N_GENES])
         parts_x = split_file(f"{VARIANT_DIR}/{MODEL}_{top_gene}.py")
         parts_y = split_file(SEED_NETWORK)
-        parts = [(x.strip(), y.strip(), idx) for idx, (x, y) in enumerate(zip(parts_x[1:], parts_y[1:]))]
+        # The reward-weight chunk of multi-aux genes is never shown to the LLM
+        # (src/aux_weights.py), not even as an example.
+        parts = [(x.strip(), y.strip(), idx) for x, y, idx in aux_weights.llm_chunk_pairs(parts_x, parts_y)]
+        if not parts:
+            print(f"\t‣ EoT: {top_gene} and the seed share no chunk the LLM may see")
+    if parts:
+        print("\t‣ EoT")
         random.shuffle(parts)
         for x, y, augment_idx in parts:
             if x.strip() != y.strip():
@@ -224,7 +235,7 @@ def generate_template(PROB_EOT, GEN_COUNT, TOP_N_GENES, SOTA_ROOT, SEED_NETWORK,
 
 def write_bash_script(llm_model,
                       job_name,
-                      input_filename_x=f'{SOTA_ROOT}/{SEED_NETWORK}',
+                      input_filename_x=SEED_GENE_PATH,
                       input_filename_y=None,
                       output_filename=f'{VARIANT_DIR}/{MODEL}_x.py',
                       python_file='src/llm_mutation.py', 
@@ -247,7 +258,7 @@ def write_bash_script(llm_model,
     gene_id_child = fetch_gene(output_filename)
     if python_file=='src/llm_mutation.py':
         template_txt, mute_type = generate_template(PROB_EOT, GEN_COUNT, TOP_N_GENES, 
-                                                    SOTA_ROOT, SEED_NETWORK, ROOT_DIR, llm_model)
+                                                    SOTA_ROOT, SEED_GENE_PATH, ROOT_DIR, llm_model)
         if GEN_COUNT >= 0: # this does not need to happen at creation of population
             GLOBAL_DATA_ANCESTRY = update_ancestry(gene_id_child, gene_id_parent, GLOBAL_DATA_ANCESTRY, 
                                                     mutation_type=mute_type, gene_id_parent2=None)
@@ -471,7 +482,7 @@ def create_individual(container, llm_model, temp_min=0.05, temp_max=0.4):
     # Assign a file path and name for the model creation bash
     file_path = os.path.join(out_dir, f'{gene_id}.sh')
     successful_sub_flag, job_id, local_output = submit_bash(file_path, 
-                                            input_filename_x=f'{SEED_NETWORK}',
+                                            input_filename_x=SEED_GENE_PATH,
                                             output_filename =f'{VARIANT_DIR}/{MODEL}_{gene_id}.py',
                                             gpu=config.get("LLM_GPU"),
                                             python_file='src/llm_mutation.py',
@@ -1020,7 +1031,23 @@ def remove_duplicates(population):
     return unique_individuals
 
 # --- Checkpoint Functions --- #
-def save_checkpoint(gen, folder_name="checkpoints", global_path=None, checkpoint_data=None):
+def _dump_pickle(obj, path):
+    """Write through a temporary file, so a driver killed mid-write leaves the
+    previous file whole instead of a truncated newest checkpoint that a resume
+    would pick and fail to load."""
+    tmp = path + ".tmp"
+    with open(tmp, 'wb') as file:
+        pickle.dump(obj, file)
+    os.replace(tmp, path)
+
+def save_checkpoint(gen, folder_name="checkpoints", global_path=None, checkpoint_data=None,
+                    vlm_pending=False):
+    """Write checkpoint_gen_<gen>.pkl (and merge GLOBAL_DATA into global_gen_<gen>.pkl).
+
+    vlm_pending marks a checkpoint written before generation ``gen``'s VLM
+    step finished; a run resumed from it repeats that step first (see
+    vlm_step_and_checkpoint).
+    """
     os.makedirs(folder_name, exist_ok=True)
 
     if global_path is not None:
@@ -1051,8 +1078,7 @@ def save_checkpoint(gen, folder_name="checkpoints", global_path=None, checkpoint
                 "GLOBAL_DATA_ANCESTRY": GLOBAL_DATA_ANCESTRY
             }
 
-        with open(global_file, 'wb') as file:
-            pickle.dump(stored_global_data, file)
+        _dump_pickle(stored_global_data, global_file)
         print(f'Global data saved as {global_file}')
 
     if checkpoint_data is None:
@@ -1062,11 +1088,11 @@ def save_checkpoint(gen, folder_name="checkpoints", global_path=None, checkpoint
             "MAP_ELITES_ARCHIVE": MAP_ELITES_ARCHIVE,
             "MAP_ELITES_CURIOSITY": MAP_ELITES_CURIOSITY,
             "VLM_AUX_REWARD_FILE": VLM_AUX_REWARD_FILE,
+            "VLM_STEP_PENDING": vlm_pending,
             "MAP_ELITES_EMITTER_HISTORY": MAP_ELITES_EMITTER_HISTORY,
         }
     filename = os.path.join(folder_name, f'checkpoint_gen_{gen}.pkl')
-    with open(filename, 'wb') as file:
-        pickle.dump(checkpoint_data, file)
+    _dump_pickle(checkpoint_data, filename)
     print(f"Population data saved as {filename}")
 
 GEN_PATTERNS = {
@@ -1729,6 +1755,23 @@ def vlm_step(gen, folder_name, members):
         previous_file=VLM_AUX_REWARD_FILE,
         archive_cells=len(MAP_ELITES_ARCHIVE) if USE_MAP_ELITES else None, local=LOCAL)
 
+def vlm_step_and_checkpoint(gen, folder_name, members):
+    """Run generation ``gen``'s VLM step, then rewrite its checkpoint.
+
+    The VLM step picks the aux reward generation gen+1 trains with, so the
+    checkpoint a resumed run starts gen+1 from must hold that file. The
+    generation's checkpoint is first written with VLM_STEP_PENDING set (when
+    the VLM is on): a driver killed while waiting on the VLM job (up to
+    VLM_TIMEOUT_SECONDS) then resumes at this step, instead of training gen+1
+    on the previous generation's file or redoing generation ``gen``. Here the
+    checkpoint is rewritten with the new file and the flag cleared (the
+    global data has not changed, so it is not rewritten). No-op without the VLM.
+    """
+    if not globals().get("USE_VLM", False):
+        return
+    vlm_step(gen, folder_name, members)
+    save_checkpoint(gen, folder_name=folder_name, global_path=None)
+
 def create_population(n, llm_model):
     individual_func = partial(toolbox.individual, llm_model=llm_model)
     return tools.initRepeat(list, individual_func, n)
@@ -1797,6 +1840,17 @@ if __name__ == "__main__":
     if AVAILABLE_LLM_MODELS and (not llm_model or llm_model not in AVAILABLE_LLM_MODELS):
         print("Error in Island Generation: No LLM specified. Exiting script")
         exit(1)
+    if globals().get("MULTI_AUX", False):
+        # Every gene inherits the seed's reward-weight keys: check them against
+        # the library once here, not by failing every training job; and, when
+        # the run states LLMGE_AUX_INIT_TOTAL, that the seed starts from it.
+        stated_total = AUX_INIT_TOTAL if os.getenv("LLMGE_AUX_INIT_TOTAL", "").strip() else None
+        seed_weights = aux_weights.check_seed_gene(SEED_GENE_PATH, AUX_LIBRARY, stated_total)
+        print(f"Multi-aux seed {SEED_GENE_PATH}: weights {seed_weights}")
+        if CROSSOVER_SCRIPT != 'src/llm_crossover_fixed.py':
+            print("Multi-aux genes need src/llm_crossover_fixed.py (LLMGE_FIX_CROSSOVER=1): "
+                  "src/llm_crossover.py would show the reward weights to the LLM. Exiting script")
+            exit(1)
 
     population_data, start_gen, global_data = load_checkpoint(folder_name=args.checkpoints, global_path=args.global_path)
     if population_data:
@@ -1838,7 +1892,15 @@ if __name__ == "__main__":
         box_print("SEEDING MAP-ELITES ARCHIVE", print_bbox_len=60, new_line_end=False)
         update_archive(population)
     if not population_data:
-        vlm_step(0, args.checkpoints, archive_members() if USE_MAP_ELITES else population)
+        # Generation 0 gets a checkpoint too, so a run stopped during generation 1
+        # resumes there (start_gen 1) without recreating and retraining the seeds.
+        save_checkpoint(0, folder_name=args.checkpoints, global_path=args.global_path,
+                        vlm_pending=globals().get("USE_VLM", False))
+        vlm_step_and_checkpoint(0, args.checkpoints, archive_members() if USE_MAP_ELITES else population)
+    elif population_data.get("VLM_STEP_PENDING"):
+        box_print(f"REPEATING THE VLM STEP OF GENERATION {start_gen - 1}", new_line_end=False)
+        vlm_step_and_checkpoint(start_gen - 1, args.checkpoints,
+                                archive_members() if USE_MAP_ELITES else population)
     # Evolution
     if migration_gen != 0:
         # Up to the next migration; islands_wrapper.py then migrates and relaunches.
@@ -2021,9 +2083,12 @@ if __name__ == "__main__":
         # Gather all the fitnesses in one list and print the stats
         print_scores(population, FITNESS_WEIGHTS)
         hof.update(population)
-        save_checkpoint(gen, folder_name=args.checkpoints, global_path=args.global_path)
+        save_checkpoint(gen, folder_name=args.checkpoints, global_path=args.global_path,
+                        vlm_pending=globals().get("USE_VLM", False))
         record_milestones(gen, args.checkpoints)
-        vlm_step(gen, args.checkpoints, archive_members() if USE_MAP_ELITES else population)
+        # After the checkpoint, so a resume repeats the VLM step if it did not
+        # finish, and rewriting it, so a resume trains gen+1 on this step's file.
+        vlm_step_and_checkpoint(gen, args.checkpoints, archive_members() if USE_MAP_ELITES else population)
         if MOME:
             write_archive_csv(gen, args.checkpoints)
         LINKED_GENES = {}

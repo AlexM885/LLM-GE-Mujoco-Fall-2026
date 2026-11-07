@@ -98,6 +98,26 @@ def reads_name(code: str, name: str) -> bool:
                for n in ast.walk(tree))
 
 
+def writes_through_subscript(code: str) -> bool:
+    """Whether the snippet assigns into a subscript or attribute (e.g. ``obs[0] = 1``).
+
+    The sandbox allows local assignments, and obs/info are the live objects the
+    learner receives, so writing into them would corrupt the observation.
+    """
+    tree = ast.parse(code)
+    for node in ast.walk(tree):
+        targets = []
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, ast.AugAssign):
+            targets = [node.target]
+        for t in targets:
+            for sub in ast.walk(t):
+                if isinstance(sub, (ast.Subscript, ast.Attribute)) and isinstance(sub.ctx, ast.Store):
+                    return True
+    return False
+
+
 def validate_component_spec(spec: Mapping[str, Any], *, state_only: bool) -> tuple[bool, str]:
     """Static check of one component dict ``{name, code, description?}``."""
     if not isinstance(spec, Mapping):
@@ -109,6 +129,8 @@ def validate_component_spec(spec: Mapping[str, Any], *, state_only: bool) -> tup
     ok, reason = validate_aux_reward_code(code if isinstance(code, str) else "")
     if not ok:
         return False, f"{name}: {reason}"
+    if writes_through_subscript(code):
+        return False, f"{name}: assigns into a subscript or attribute; components must not modify obs/info"
     if state_only and reads_name(code, "action"):
         return False, (f"{name}: reads `action`; a PBRS potential must depend on the "
                        "state only (obs, info)")
@@ -216,10 +238,15 @@ def evaluate_components(fns: Sequence[Callable], obs, action, info, *,
     if use_alarm:
         old = signal.signal(signal.SIGALRM, _on_alarm)
         signal.setitimer(signal.ITIMER_REAL, max(timeout_sec, 1e-4))
+    # Each component gets its own copies: the learner receives the very same
+    # obs/info objects, so a component must not be able to alter them.
+    obs_arr = np.asarray(obs) if obs is not None else None
     try:
         for i, fn in enumerate(fns):
             try:
-                v = float(fn(obs, action, info))
+                v = float(fn(None if obs_arr is None else obs_arr.copy(),
+                             None if action is None else np.array(action, copy=True),
+                             dict(info) if isinstance(info, Mapping) else info))
             except _Timeout:
                 raise
             except Exception:  # pylint: disable=broad-except

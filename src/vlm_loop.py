@@ -87,6 +87,12 @@ def refresh_aux_reward(*, generation, ranked, model_path, kind, out_dir, previou
         "AUX_BEST_SO_FAR": str(max(fitness.values())), "AUX_FITNESS_MAP": fitness_file,
         "AUX_MODEL_ID": run_options.VLM_MODEL_ID, "HF_HOME": run_options.VLM_HF_HOME,
     })
+    # The lam override the genes trained with (aux_reward_shell_prefix), so the
+    # VLM's reflection shows the lam training used, not only the one it proposed.
+    if run_options.VLM_AUX_LAM:
+        env["LLMGE_AUX_REWARD_LAM"] = run_options.VLM_AUX_LAM
+    else:
+        env.pop("LLMGE_AUX_REWARD_LAM", None)
     if archive_cells is not None:
         env["AUX_ARCHIVE_COVERAGE"] = str(archive_cells)
     if previous_file and os.path.isfile(previous_file):

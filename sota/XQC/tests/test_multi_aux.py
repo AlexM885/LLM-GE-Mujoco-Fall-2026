@@ -303,3 +303,24 @@ def test_rollout_descriptors_report_component_means(monkeypatch):
     monkeypatch.delenv(ma.LIBRARY_ENV)
     plain = rollout_descriptors(_RandomAgent(6), "Walker2d-v5", num_seeds=1, num_episodes=1, seed=0)
     assert "aux_component_names" not in plain
+
+
+def test_components_cannot_modify_learner_observation():
+    # Static rejection of writes through a subscript/attribute...
+    with pytest.raises(ma.LibraryError, match="must not modify"):
+        ma.library_components(lib(("w", "def aux_reward(obs, action, info):\n    obs[0] = 9.0\n    return 0.0\n")))
+    with pytest.raises(ma.LibraryError, match="must not modify"):
+        ma.library_components(lib(("w", "def aux_reward(obs, action, info):\n    info['x_position'] += 1.0\n    return 0.0\n")))
+    # ...and defence in depth: components only ever see copies.
+    seen = []
+
+    def mutate(obs, action, info):
+        obs[0] = 123.0
+        info["x_position"] = -1.0
+        seen.append(obs is original)
+        return 0.5
+    original = np.array([1.0, 2.0], dtype=np.float32)
+    info = {"x_position": 3.0}
+    out = ma.evaluate_components([mutate], original, np.zeros(1), info)
+    assert out.tolist() == [0.5] and seen == [False]
+    assert original.tolist() == [1.0, 2.0] and info == {"x_position": 3.0}

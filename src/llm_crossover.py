@@ -13,10 +13,11 @@ from utils.print_utils import box_print
 from llm_utils import (split_file, submit_mixtral, submit_mixtral_hf, 
                        llm_code_qc, str2bool, extract_note, generate_augmented_code, 
                        clean_code_from_llm, retrieve_base_code)
+from aux_weights import is_reward_chunk
 
 
 def augment_network(input_filename_x, input_filename_y, output_filename,
-                    top_p=0.15, llm_model=LLM_QWEN, temperature=0.1, apply_quality_control=False,
+                    top_p=0.15, llm_model=LLM_LLAMA3, temperature=0.1, apply_quality_control=False,
                     template_txt=None):
     """Augment Python Network Script.
     
@@ -31,7 +32,7 @@ def augment_network(input_filename_x, input_filename_y, output_filename,
     top_p : float, optional
         _description_, by default 0.15
     llm_model : str, optional
-        _description_, by default LLM_QWEN
+        _description_, by default LLM_LLAMA3
     temperature : float, optional
         _description_, by default 0.1
     apply_quality_control : bool, optional
@@ -44,6 +45,12 @@ def augment_network(input_filename_x, input_filename_y, output_filename,
     # Split the input files
     parts_x = split_file(input_filename_x)
     parts_y = split_file(input_filename_y)
+    # This version shows the LLM one chunk and writes another, so it would hand
+    # a multi-aux gene's reward weights to the LLM (src/aux_weights.py); those
+    # runs use src/llm_crossover_fixed.py.
+    if any(is_reward_chunk(p) for p in parts_x[1:] + parts_y[1:]):
+        raise ValueError("src/llm_crossover.py does not handle get_reward_kwargs() genes; "
+                         "use src/llm_crossover_fixed.py (LLMGE_FIX_CROSSOVER=1)")
     # Create tuples of parts to be augmented
     parts = [(x, y, idx) for idx, (x, y) in enumerate(zip(parts_x[1:], parts_y[1:]))]
     random.shuffle(parts)

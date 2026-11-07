@@ -70,7 +70,8 @@ try:
 except:
     GEMINI_API_KEY = ''
 
-ISLAND_LLMS =[LLM_LLAMA3, LLM_DEEPSEEK] # [LLM_QWEN, LLM_MIXTRAL, LLM_DEEPSEEK, LLM_LLAMA3, LLM_GEMMA2, LLM_GEMMA3, LLM_GEMINI]
+# DeepSeek and Qwen are not allowed models for this team, so islands never use them.
+ISLAND_LLMS = [LLM_LLAMA3]  # also available: LLM_MIXTRAL, LLM_GEMMA2, LLM_GEMMA3, LLM_GEMINI
 
 MAX_ISLANDS = len(ISLAND_LLMS)
 
