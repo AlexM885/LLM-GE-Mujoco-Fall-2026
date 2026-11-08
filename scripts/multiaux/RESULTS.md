@@ -88,6 +88,27 @@ renders: an image model (Gemma-3-27B), a video model (LLaVA-NeXT-Video-7B) and a
 video model built for fine-grained perception (Perception-LM-8B). Temporal
 encoding alone does not fix that.
 
+**Frontier check: the renders are readable.** The same probe (same 24 clips,
+questions, option order and frames; real and shuffled) was answered blind by
+Claude subagents acting as an image VLM: 8 agents, 6 clips each, frames renamed
+f01-f16 in shown order, no telemetry, no agent saw the same clip in both
+conditions. Scored with `analyze_probe.py` (`probe/claude-frontier_report/`).
+
+| accuracy | real | shuffled | majority guess | open models, real |
+|---|---|---|---|---|
+| motion (alternation, speed) | 79% | 53% | 86% | 44-65% |
+| static (flight, lean) | 81% | 67% | 71% | 8-38% |
+| lean alone | 71% | 71% | 50% | 29-50% |
+| speed alone | 67% | 21% | 88% | 8-13% |
+
+Real beats shuffled on motion (12 vs 1 discordant pairs, McNemar p = 0.003),
+the order signature none of the open models showed. Its answers follow the
+clip, not a prior (e.g. "fast" 13 times, "together" 2). It still does not beat
+the majority guess on motion, because 86% of the motion answers are one class.
+Caveats: exploratory, n = 24 clips, an agent harness rather than a fixed API
+model, and the probe sees the frames as separate images. So the bottleneck is
+the open models we can host, not the renders.
+
 ## Stage 2a: shaping strength (hand-written library, outer seed 0, 10 seed pairs)
 
 | total weight | AUC diff vs control [95% CI] | dz | shaping / base reward per step |
