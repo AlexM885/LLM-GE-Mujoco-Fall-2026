@@ -59,10 +59,10 @@ no telemetry. Multiple-choice answers are checked against the recorded states fo
 exactly the frames shown. Conditions are real order, the same frames shuffled, and
 black frames.
 
-| accuracy | Gemma-27B real | shuffled | blank | LLaVA-Video real | shuffled | blank | majority guess |
-|---|---|---|---|---|---|---|---|
-| motion (leg alternation, speed) | 47% | 47% | 42% | 65% | 65% | 70% | 86% |
-| static (flight, lean) | 38% | 38% | 35% | 8% | 8% | 8% | 71% |
+| accuracy | Gemma-27B real | shuffled | blank | LLaVA-Video real | shuffled | blank | Perception-LM real | shuffled | blank | majority guess |
+|---|---|---|---|---|---|---|---|---|---|---|
+| motion (leg alternation, speed) | 47% | 47% | 42% | 65% | 65% | 70% | 44% | 44% | 42% | 86% |
+| static (flight, lean) | 38% | 38% | 35% | 8% | 8% | 8% | 21% | 21% | 21% | 71% |
 
 - **Real vs shuffled:** no difference on any question for either model (exact
   McNemar p = 1.0 throughout). Real vs blank differs by at most a few answers.
@@ -71,11 +71,22 @@ black frames.
   clips, 22 have a flight phase and 12 lean backward.
 - **Gemma and speed:** Gemma never answers "fast" (21/24 clips are fast). The
   camera tracks the robot, so speed only shows as floor motion.
+- **Perception-LM-8B** (Meta, video-native, PE vision encoder, trained on
+  fine-grained video QA; run 2026-11-08 once access was granted) fails the same
+  way. Real vs shuffled: no difference on any question (McNemar p = 1.0). It says
+  "alternate" for every clip, "no flight phase" for 23/24, "no fall" for all, and
+  "upright" for 19/24 (12 lean backward). The frames do reach it: on speed it
+  answers "moderate"/"slow" for real clips but "slow" for every black clip. It
+  never answers "fast". It ran in its own chat format (video first, then the same
+  text), checked against the released template, 256 video tokens per frame, all 16
+  frames kept. Combined report: `probe/report_all/`.
 - **Pitch sign (verified):** +rooty leans forward. The top walkers (pitch about
   -0.66) lean backward while running.
 
 So the allowed open VLMs extract neither motion nor static posture from these
-renders. Temporal encoding alone would not fix that.
+renders: an image model (Gemma-3-27B), a video model (LLaVA-NeXT-Video-7B) and a
+video model built for fine-grained perception (Perception-LM-8B). Temporal
+encoding alone does not fix that.
 
 ## Stage 2a: shaping strength (hand-written library, outer seed 0, 10 seed pairs)
 
@@ -135,11 +146,11 @@ raw differences were nil anyway: vs dummy +9, vs velocity +83.
 1. **VLM-written shaping does not help XQC on Walker2d.** This holds at the
    strength where shaping acts, and it does not depend on whether the VLM saw
    real frames, black frames or no frames.
-2. **The allowed open VLMs do not perceive these renders.** Gemma-27B and
-   LLaVA-NeXT-Video-7B are both at or below the majority-guess baseline on motion
-   and posture, and give the same answers on real, shuffled and black frames. The
-   user was right that Gemma cannot see motion, but a video-native model did not
-   fix it.
+2. **The allowed open VLMs do not perceive these renders.** Gemma-27B,
+   LLaVA-NeXT-Video-7B and Perception-LM-8B are all at or below the majority-guess
+   baseline on motion and posture, and give the same answers on real, shuffled and
+   black frames. The user was right that Gemma cannot see motion, but neither
+   video-native model fixed it.
 3. **Reward components work as behaviour knobs.** They steer how the robot moves
    (for example leg alternation, dose-dependent, replicated on fresh seeds)
    without costing return. That makes them candidate fitness-independent
