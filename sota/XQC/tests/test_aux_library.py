@@ -941,6 +941,9 @@ def test_resolve_input_format():
     assert fmt == "images" and "unreadable" in why
     assert al.resolve_input_format("images", VIDEO_MODEL, "hf", get_architectures=never) == ("images", "requested")
     assert al.resolve_input_format("video", "google/gemma-3-27b-it", "hf", get_architectures=never)[0] == "video"
+    fmt, why = al.resolve_input_format("auto", "facebook/Perception-LM-8B", "hf",
+                                       get_architectures=archs("PerceptionLMForConditionalGeneration"))
+    assert fmt == "video" and "PerceptionLMForConditionalGeneration" in why
 
     def broken(model_id, revision):
         raise OSError("offline and not cached")
@@ -1317,6 +1320,222 @@ def test_hf_video_format_needs_equal_clip_lengths(tmp_path, monkeypatch):
     args = _video_args(cli_args(root, tmp_path / "out", modes="visual,text", samples=1))
     args[args.index("mock")] = "hf"
     assert al.main(args) == 2                                  # P3 has 3 frames, the others 4
+
+
+# --- Perception-LM: its own chat template, one clip per request -------------- #
+PLM_MODEL = "facebook/Perception-LM-8B"
+PLM_BOS = "<|begin_of_text|>"
+
+
+def _jinja_env():
+    """A jinja environment configured like transformers' chat template compiler."""
+    jinja2 = pytest.importorskip("jinja2")
+    from jinja2.sandbox import ImmutableSandboxedEnvironment
+
+    def raise_exception(msg):
+        raise jinja2.exceptions.TemplateError(msg)
+    env = ImmutableSandboxedEnvironment(trim_blocks=True, lstrip_blocks=True,
+                                        extensions=["jinja2.ext.loopcontrols"])
+    env.globals["raise_exception"] = raise_exception
+    return env
+
+
+def _render_shipped_plm(messages):
+    return _jinja_env().from_string(al.PLM_CHAT_TEMPLATE).render(
+        messages=messages, add_generation_prompt=True, bos_token=PLM_BOS)
+
+
+def test_plm_chat_template_renders_like_render_plm_chat():
+    """The shipped Perception-LM template (as transformers compiles it) equals the python mirror."""
+    cases = [
+        [{"role": "system", "content": "  sys {{ x }} 'q'\n"},
+         {"role": "user", "content": [{"type": "text", "text": "intro\nVideo of 3 frames:\n"}, {"type": "video"},
+                                      {"type": "text", "text": "\nQuestion: q?\nA. a\n"}]}],
+        [{"role": "system", "content": "s"}, {"role": "user", "content": [{"type": "text", "text": "only text"}]}],
+        [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": " t "}, {"type": "video"}]}],
+    ]
+    for messages in cases:
+        assert _render_shipped_plm(messages) == al.render_plm_chat(messages, PLM_BOS)
+    first = _render_shipped_plm(cases[0])
+    assert first == (PLM_BOS + "<|start_header_id|>system<|end_header_id|>\n\nsys {{ x }} 'q'<|eot_id|>"
+                     "<|start_header_id|>user<|end_header_id|>\n\n<|video|>intro\nVideo of 3 frames:"
+                     "Question: q?\nA. a<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n")
+    assert al.PLM_DEFAULT_SYSTEM in _render_shipped_plm(cases[2])
+    assert "<|image|><|video|>t<|eot_id|>" in _render_shipped_plm(cases[2])
+
+
+def test_plm_messages_layout():
+    msgs = [{"role": "system", "content": [{"type": "text", "text": "sys"}]},
+            {"role": "user", "content": [{"type": "text", "text": "head\n  V: x\n"}, {"type": "video"},
+                                         {"type": "text", "text": "\ntail"}]}]
+    assert al.plm_messages(msgs) == [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": [{"type": "video"}, {"type": "text", "text": "head\n  V: x\n\ntail"}]}]
+    text_only = [msgs[0], {"role": "user", "content": [{"type": "text", "text": "t"}]}]
+    assert al.plm_messages(text_only)[1]["content"] == [{"type": "text", "text": "t"}]
+    two = [msgs[0], {"role": "user", "content": msgs[1]["content"] + [{"type": "video"}]}]
+    with pytest.raises(al.EmitError, match="one clip per request"):
+        al.plm_messages(two)
+    with pytest.raises(al.EmitError, match="unsupported content types"):
+        al.plm_messages([msgs[0], {"role": "user", "content": [{"type": "image"}]}])
+    prompt = al.render_plm_chat(al.plm_messages(msgs), PLM_BOS)
+    al.check_plm_prompt(prompt, 1)
+    with pytest.raises(al.EmitError, match=re.escape("2 <|video|> tokens")):
+        al.check_plm_prompt(prompt.replace("<|video|>", "<|video|><|video|>"), 1)
+    with pytest.raises(al.EmitError, match="does not open the user turn"):
+        al.check_plm_prompt(prompt.replace("<|video|>head", "head<|video|>"), 1)
+    with pytest.raises(al.EmitError, match=re.escape("contains <|image|>")):
+        al.check_plm_prompt(prompt.replace("tail", "tail<|image|>"), 1)
+
+
+class _FakePLMTokenizer:
+    bos_token, bos_token_id, eos_token_id, pad_token_id, unk_token_id = PLM_BOS, 128000, 128009, None, None
+    IDS = {"<|video|>": 128003, "<|image|>": 128002, PLM_BOS: 128000}
+
+    def __init__(self, reply):
+        self.reply = reply
+
+    def convert_tokens_to_ids(self, token):
+        return self.IDS.get(token)
+
+    def decode(self, ids, skip_special_tokens=False):
+        assert list(ids) == [7, 8, 9] and skip_special_tokens
+        return self.reply
+
+
+class PerceptionLMProcessor:     # the class name is what HFVideoObserver checks
+    video_token, image_token = "<|video|>", "<|image|>"
+    tokens_per_frame = 256          # (448 / 14 / 2) ** 2, as the real processor
+
+    def __init__(self, reply, shipped=None):
+        self.tokenizer, self.video_processor = _FakePLMTokenizer(reply), object()
+        self.shipped = shipped or _render_shipped_plm
+        self.template_calls, self.calls = [], []
+
+    def apply_chat_template(self, messages, chat_template=None, add_generation_prompt=False, tokenize=True):
+        assert add_generation_prompt is True and tokenize is False and chat_template is None
+        self.template_calls.append(chat_template)
+        return self.shipped(messages)
+
+    def __call__(self, text=None, videos=None, return_tensors=None, add_special_tokens=True,
+                 do_sample_frames=None):
+        assert return_tensors == "pt" and isinstance(text, list) and len(text) == 1
+        self.calls.append({"text": text[0], "videos": videos, "add_special_tokens": add_special_tokens,
+                           "do_sample_frames": do_sample_frames})
+        ids = [128000] if add_special_tokens else []        # a second BOS unless told not to
+        clips = iter(videos or [])
+        for k, part in enumerate(text[0].split("<|video|>")):
+            if k:
+                ids += [128003] * (len(next(clips)) * self.tokens_per_frame)
+            for j, piece in enumerate(part.split(PLM_BOS)):
+                if j:
+                    ids.append(128000)
+                ids += [100] * len(piece)
+        batch = _FakeBatch(input_ids=np.array([ids]), attention_mask=np.ones((1, len(ids)), int))
+        if videos:
+            batch["pixel_values_videos"] = np.stack(videos)
+        return batch
+
+
+def _fake_plm_modules(reply, *, shipped=None, video_token_id=128003):
+    modules, log = _fake_heavy_modules("5.22.2", reply)
+    tf = modules["transformers"]
+    model_class = tf.LlavaNextVideoForConditionalGeneration
+    del tf.LlavaNextVideoForConditionalGeneration
+
+    class AutoProcessor:
+        @staticmethod
+        def from_pretrained(model_id, revision=None):
+            proc = PerceptionLMProcessor(reply, shipped)
+            log["processors"].append(proc)
+            return proc
+
+    class AutoConfig:
+        @staticmethod
+        def from_pretrained(model_id, revision=None):
+            return types.SimpleNamespace(architectures=["PerceptionLMForConditionalGeneration"],
+                                         video_token_id=video_token_id)
+    tf.AutoProcessor, tf.AutoConfig = AutoProcessor, AutoConfig
+    tf.PerceptionLMForConditionalGeneration = model_class
+    return modules, log
+
+
+@pytest.fixture
+def plm_modules(monkeypatch):
+    def install(reply="B", **kwargs):
+        modules, log = _fake_plm_modules(reply, **kwargs)
+        for name in ("torch", "transformers"):
+            monkeypatch.setitem(sys.modules, name, modules[name])
+        monkeypatch.setattr(al.HFVideoObserver, "load_frame",
+                            staticmethod(lambda path, size: np.zeros((size[1], size[0], 3), np.uint8)))
+        return log
+    return install
+
+
+def test_hf_video_observer_perception_lm(plm_modules):
+    log = plm_modules(reply="B")
+    obs = al.HFVideoObserver(PLM_MODEL, "main", max_new_tokens=8)
+    assert obs.chat_format == "perception_lm" and obs.video_token_id == 128003
+    assert obs.info["chat_format"] == "perception_lm" and obs.info["shipped_chat_template_renders_video"] is True
+    assert obs.info["model_class"] == "PerceptionLMForConditionalGeneration"
+    proc = log["processors"][0]
+    assert proc.template_calls == [None, None]                 # load-time probes, the shipped template
+    clips = [{"video_index": 1, "label": "Video of 4 frames in time order:", "paths": ["a", "b", "c", "d"]}]
+    segments = ["intro\nVideo of 4 frames in time order:\n", "\nQuestion: q?\nA. x\nB. y\nAnswer with a single letter."]
+    assert obs.observe("sys prompt", segments, clips, (4, 2)) == "B"
+    call = proc.calls[-1]
+    assert call["add_special_tokens"] is False and call["do_sample_frames"] is False
+    assert call["text"] == al.render_plm_chat(
+        [{"role": "system", "content": "sys prompt"},
+         {"role": "user", "content": [{"type": "video"}, {"type": "text", "text": "".join(segments)}]}], PLM_BOS)
+    assert call["text"].startswith(PLM_BOS) and call["text"].count(PLM_BOS) == 1
+    assert "<|end_header_id|>\n\n<|video|>intro\n" in call["text"]
+    info = obs.last_request_info
+    assert info["video_tokens_per_video"] == [4 * 256] and info["video_tokens_per_frame"] == 256
+    assert info["pixel_values_videos_shape"] == [1, 4, 2, 4, 3] and info["frames_per_video"] == [4]
+    gen = log["generate"][-1]
+    assert gen["pad_token_id"] == 128009 and gen["max_new_tokens"] == 8      # no pad token: eos
+    # text-only request: no videos, no do_sample_frames
+    obs.observe("sys", ["just text"], [], None)
+    assert proc.calls[-1]["do_sample_frames"] is None and proc.calls[-1]["videos"] is None
+
+
+def test_hf_video_observer_perception_lm_one_clip_per_request(plm_modules):
+    log = plm_modules()
+    obs = al.HFVideoObserver(PLM_MODEL, "main", max_new_tokens=8)
+    clips = [{"video_index": k, "label": f"  Video {k}: P{k}", "paths": ["a", "b"]} for k in (1, 2)]
+    with pytest.raises(al.EmitError, match="one clip per request"):
+        obs.observe("sys", ["head\n  Video 1: P1\n", "\n  Video 2: P2\n", "tail"], clips, (4, 2))
+    assert log["generate"] == []
+
+
+def test_hf_video_observer_perception_lm_double_bos_is_caught(plm_modules, monkeypatch):
+    plm_modules()
+    obs = al.HFVideoObserver(PLM_MODEL, "main", max_new_tokens=8)
+    real_call = PerceptionLMProcessor.__call__
+    monkeypatch.setattr(PerceptionLMProcessor, "__call__",
+                        lambda self, **kw: real_call(self, **dict(kw, add_special_tokens=True)))
+    with pytest.raises(RuntimeError, match="exactly one BOS"):
+        obs.observe("sys", ["just text"], [], None)
+
+
+@pytest.mark.parametrize("change,message", [
+    ({"shipped": lambda messages: al.render_plm_chat(messages, PLM_BOS).replace("<|video|>BEFORE", "BEFORE<|video|>")},
+     "is not PLM_CHAT_TEMPLATE"),
+    ({"shipped": lambda messages: al.render_plm_chat(messages, "")}, "is not PLM_CHAT_TEMPLATE"),
+    ({"video_token_id": 128004}, "but 128004 in the config"),
+])
+def test_hf_video_observer_perception_lm_refuses_mismatches(plm_modules, change, message):
+    plm_modules(**change)
+    with pytest.raises(RuntimeError, match=message):
+        al.HFVideoObserver(PLM_MODEL, "main")
+
+
+def test_hf_video_observer_refuses_an_unknown_video_token(plm_modules, monkeypatch):
+    plm_modules()
+    monkeypatch.setattr(PerceptionLMProcessor, "video_token", "<|vid|>")
+    with pytest.raises(RuntimeError, match="supported: '<video>'"):
+        al.HFVideoObserver(PLM_MODEL, "main")
 
 
 # --- emit.sbatch: MODEL_ID / INPUT_FORMAT / OUT_NAME ------------------------- #

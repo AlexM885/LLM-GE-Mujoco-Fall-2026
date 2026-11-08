@@ -172,7 +172,11 @@ Conditions per clip, byte-identical text: `real` (frames in order), `shuffled`
 (the same frames in a seeded non-identity order, still labelled "in time order";
 the permutation is recorded) and `blank` (black frames). Options are shuffled per
 (clip, question, seed) and recorded. Gemma gets the frames as images, LLaVA-NeXT-Video
-as one video per prompt through `HFVideoObserver` and its guards.
+and Perception-LM as one video per prompt through `HFVideoObserver` and its guards.
+Perception-LM uses its own chat template, which puts the video before all of the text
+(the format it was trained on); the text is the same as for the other models.
+`HFVideoObserver` checks at load time that the checkpoint's template renders exactly
+like `render_plm_chat()` (a copy of the released template, `PLM_CHAT_TEMPLATE`).
 
 **Pitch sign.** Walker2d-v5's `rooty` axis is +y, so a positive obs[1] tilts the
 top of the torso toward +x, the robot's front (the feet point to +x); the frames come
@@ -189,6 +193,10 @@ PARENTS_FILE=$MULTIAUX_ROOT/probe/genes.txt CAPTURE_ROOT=$MULTIAUX_ROOT/probe/ca
 MODEL_ID=google/gemma-3-27b-it INPUT_FORMAT=images \
     sbatch -C "gpu-h100|gpu-h200|A100-80GB" --export=ALL scripts/multiaux/probe_vlm.sbatch
 MODEL_ID=llava-hf/LLaVA-NeXT-Video-7B-32K-hf INPUT_FORMAT=video VIDEO_TOKENS_PER_FRAME=144 \
+    sbatch --export=ALL scripts/multiaux/probe_vlm.sbatch
+# Perception-LM is gated: request access on its model page, `hf auth login` once, then
+bash scripts/multiaux/download_model.sh facebook/Perception-LM-8B
+MODEL_ID=facebook/Perception-LM-8B INPUT_FORMAT=video VIDEO_TOKENS_PER_FRAME=256 \
     sbatch --export=ALL scripts/multiaux/probe_vlm.sbatch
 python3 scripts/multiaux/analyze_probe.py $MULTIAUX_ROOT/probe/*.jsonl --out-dir $MULTIAUX_ROOT/probe/report
 ```
@@ -454,6 +462,7 @@ cause and rerun the stage launcher, which resumes it from its checkpoint.
 | `status.sh` | one-screen status |
 | `select_probe_genes.py` | perception probe: stratified gene pick (stdlib only) |
 | `probe_vlm.sbatch` | perception probe for one model (`src/vlm_probe.py`) + its report |
+| `download_model.sh` | download a (gated) model into the shared offline HF cache |
 | `analyze_probe.py` | perception probe report across models (stdlib only) |
 
 Tests: `sota/XQC/tests/test_multiaux_analysis.py` (XQC venv;

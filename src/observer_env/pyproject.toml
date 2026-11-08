@@ -9,4 +9,7 @@ dependencies = [
     "transformers>=4.49.0",
     "accelerate>=0.34.0",
     "pillow>=10.0.0",
+    # Perception-LM's vision tower is a timm model (vit_pe_core_*). transformers 5.x
+    # needs >= 1.0.23: older timm leaves the PE rotary buffers uninitialised at load.
+    "timm>=1.0.23",
 ]

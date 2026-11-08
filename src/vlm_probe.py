@@ -18,9 +18,12 @@ Conditions per clip (the text is byte-identical across them):
 Input formats (``--input-format``, as in src/aux_library.py):
     images    one image per frame (Gemma-3 via behavior_observer.HFObserver),
               placed between the label line and the question
-    video     the clip as one video (LLaVA-NeXT-Video via
-              aux_library.HFVideoObserver, with VIDEO_CHAT_TEMPLATE and all of
-              its guards); a request carries exactly one video
+    video     the clip as one video (LLaVA-NeXT-Video or Perception-LM via
+              aux_library.HFVideoObserver and all of its guards); a request
+              carries exactly one video. LLaVA gets it right after the label
+              line (VIDEO_CHAT_TEMPLATE); Perception-LM's own template puts it
+              before all of the text (same text, so the intro's "frames below"
+              then refers to a video above it)
     auto      aux_library.resolve_input_format
 
 Questions (options shuffled per (clip, question, seed); answered by letter).
@@ -632,7 +635,7 @@ class HFImageBackend:
 
 
 class HFVideoBackend:
-    """LLaVA-NeXT-Video through aux_library.HFVideoObserver: one video per request, all its guards."""
+    """LLaVA-NeXT-Video or Perception-LM through aux_library.HFVideoObserver: one video per request, all its guards."""
 
     name = "hf"
 
@@ -771,7 +774,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--env-id", default="Walker2d-v5")
     p.add_argument("--video-tokens-per-frame", type=int, default=None,
                    help="video format: fail a request unless the prompt holds exactly this many video "
-                        "tokens per frame (LLaVA-NeXT-Video-7B: 144)")
+                        "tokens per frame (LLaVA-NeXT-Video-7B: 144; Perception-LM: 256)")
     p.add_argument("--max-errors", type=int, default=10, help="stop after this many failed requests")
     return p
 

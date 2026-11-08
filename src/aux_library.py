@@ -28,6 +28,8 @@ Input formats (``--input-format``, recorded in every library and summary.json):
               order encoding, so it cannot perceive motion across frames.
     video     one video per parent for a video-native model (LLaVA-NeXT-Video
               via HFVideoObserver below), each placed right after its label.
+              Perception-LM is also supported, one clip per request only: its
+              chat template puts the video before all text.
               Same mode semantics: visual = the parent's frames in order;
               blank = an all-black clip of the same length and size; shuffled
               = the image path's permuted frame assignment, slot for slot,
@@ -35,7 +37,7 @@ Input formats (``--input-format``, recorded in every library and summary.json):
               images); text = no videos.
     auto      (default) video when the model id contains "video" (any case)
               or, for --backend hf, a config.json architectures name contains
-              "Video"; images otherwise.
+              "Video" or starts with "PerceptionLM"; images otherwise.
 
 Within one input format visual/blank/shuffled get byte-identical text. The
 image format's prompts are unchanged; the video format's text mode differs from
@@ -175,6 +177,53 @@ VIDEO_CHAT_TEMPLATE = (
     "{%- else -%}{{ raise_exception('Only system, user and assistant roles are supported!') }}"
     "{%- endif -%}"
     "{%- endfor -%}"
+)
+
+#: Perception-LM (facebook/Perception-LM-*). Its processor's video and image
+#: tokens; the second chat format HFVideoObserver supports.
+PLM_VIDEO_TOKEN = "<|video|>"
+PLM_IMAGE_TOKEN = "<|image|>"
+PLM_PROCESSOR_CLASS = "PerceptionLMProcessor"
+#: The system message the Perception-LM template uses when a conversation has none.
+PLM_DEFAULT_SYSTEM = ("You are a helpful language and vision assistant. You are able to understand "
+                      "the visual content that the user provides, and assist the user with a "
+                      "variety of tasks using natural language.")
+#: The chat template the Perception-LM checkpoints ship (CHAT_TEMPLATE in
+#: transformers' convert_perception_lm_weights_to_hf.py): Llama-3 headers, the
+#: system content a plain string (trimmed), and per user turn all image items,
+#: then all video items, then every text item trimmed and joined with nothing
+#: between them. Videos therefore always precede the text, so a request can
+#: carry one clip only (a second clip could not sit next to its label).
+#: HFVideoObserver renders with the checkpoint's own template, the format the
+#: model was trained on, and checks that it renders like render_plm_chat()
+#: (test_aux_library renders this copy with jinja2 against render_plm_chat).
+PLM_CHAT_TEMPLATE = (
+    "{{- bos_token }}"
+    "{%- if messages[0]['role'] == 'system' -%}"
+    "    {%- set system_message = messages[0]['content']|trim %}\n"
+    "    {%- set messages = messages[1:] %}\n"
+    "{%- else %}"
+    "    {%- set system_message = '" + PLM_DEFAULT_SYSTEM + "' %}"
+    "{%- endif %}"
+    "{{- '<|start_header_id|>system<|end_header_id|>\\n\\n' }}"
+    "{{- system_message }}"
+    "{{- '<|eot_id|>' }}"
+    "{%- for message in messages %}"
+    "{{- '<|start_header_id|>' + message['role'] + '<|end_header_id|>\\n\\n' }}"
+    "{%- for content in message['content'] | selectattr('type', 'equalto', 'image') %}"
+    "{{ '<|image|>' }}"
+    "{%- endfor %}"
+    "{%- for content in message['content'] | selectattr('type', 'equalto', 'video') %}"
+    "{{ '<|video|>' }}"
+    "{%- endfor %}"
+    "{%- for content in message['content'] | selectattr('type', 'equalto', 'text') %}"
+    "{{- content['text'] | trim }}"
+    "{%- endfor %}"
+    "{{'<|eot_id|>' }}"
+    "{%- endfor %}"
+    "{%- if add_generation_prompt %}"
+    "{{- '<|start_header_id|>assistant<|end_header_id|>\\n\\n' }}"
+    "{%- endif %}"
 )
 MIN_USABLE = 3
 MAX_VALIDATION_STATES = 2000
@@ -978,6 +1027,71 @@ def check_video_prompt(prompt: str, labels: Sequence[str], video_token: str = VI
             raise EmitError(f"video {k + 1} is not right after its label {label.strip()!r}")
 
 
+def plm_messages(messages: Sequence[dict]) -> list:
+    """build_video_request's messages in the Perception-LM layout.
+
+    The system content becomes a plain string; the user turn becomes its video
+    item (at most one) followed by ONE text item, the user's text segments
+    joined unchanged. The template would trim and concatenate them anyway; one
+    item keeps the join explicit.
+    """
+    if len(messages) != 2 or messages[0]["role"] != "system" or messages[1]["role"] != "user":
+        raise EmitError("expected a system turn and one user turn")
+    items = messages[1]["content"]
+    videos = [item for item in items if item["type"] == "video"]
+    if len(videos) > 1:
+        raise EmitError(f"{len(videos)} videos in one request: the Perception-LM chat template puts "
+                        "every video before all text, so a clip could not follow its label; "
+                        "send one clip per request")
+    unknown = sorted({item["type"] for item in items} - {"text", "video"})
+    if unknown:
+        raise EmitError(f"unsupported content types {unknown}")
+    text = "".join(item["text"] for item in items if item["type"] == "text")
+    return [{"role": "system", "content": messages[0]["content"][0]["text"]},
+            {"role": "user", "content": [dict(v) for v in videos] + [{"type": "text", "text": text}]}]
+
+
+def render_plm_chat(messages: Sequence[dict], bos_token: str, video_token: str = PLM_VIDEO_TOKEN,
+                    image_token: str = PLM_IMAGE_TOKEN, add_generation_prompt: bool = True) -> str:
+    """What PLM_CHAT_TEMPLATE renders, in plain python (the expected prompt)."""
+    msgs = list(messages)
+    system = PLM_DEFAULT_SYSTEM
+    if msgs and msgs[0]["role"] == "system":
+        if not isinstance(msgs[0]["content"], str):
+            raise EmitError("the Perception-LM system content must be a string")
+        system = msgs[0]["content"].strip()
+        msgs = msgs[1:]
+    out = [bos_token, "<|start_header_id|>system<|end_header_id|>\n\n", system, "<|eot_id|>"]
+    for message in msgs:
+        items = message["content"]
+        unknown = sorted({item["type"] for item in items} - {"text", "video", "image"})
+        if unknown:
+            raise EmitError(f"unsupported content types {unknown}")
+        out.append("<|start_header_id|>" + message["role"] + "<|end_header_id|>\n\n")
+        out += [image_token for item in items if item["type"] == "image"]
+        out += [video_token for item in items if item["type"] == "video"]
+        out += [item["text"].strip() for item in items if item["type"] == "text"]
+        out.append("<|eot_id|>")
+    if add_generation_prompt:
+        out.append("<|start_header_id|>assistant<|end_header_id|>\n\n")
+    return "".join(out)
+
+
+def check_plm_prompt(prompt: str, n_videos: int, video_token: str = PLM_VIDEO_TOKEN,
+                     image_token: str | None = PLM_IMAGE_TOKEN) -> None:
+    """Raise unless the user turn of ``prompt`` opens with exactly ``n_videos`` video tokens and nothing else is visual."""
+    if prompt.count(video_token) != n_videos:
+        raise EmitError(f"the rendered prompt has {prompt.count(video_token)} {video_token} tokens "
+                        f"for {n_videos} videos")
+    if image_token and image_token in prompt:
+        raise EmitError(f"the rendered prompt contains {image_token}")
+    header = "<|start_header_id|>user<|end_header_id|>\n\n"
+    if prompt.count(header) != 1:
+        raise EmitError(f"expected one user turn, got {prompt.count(header)}")
+    if n_videos and not prompt.split(header, 1)[1].startswith(video_token * n_videos):
+        raise EmitError("the video does not open the user turn")
+
+
 def video_token_runs(ids: Sequence[int], video_token_id: int) -> list:
     """Lengths of the contiguous runs of ``video_token_id`` in a token id sequence."""
     runs, n = [], 0
@@ -1482,9 +1596,14 @@ class HFVideoObserver:
                 or getattr(self.processor, "video_processor", None) is None):
             raise RuntimeError(f"{proc_name} of {model_id} has no tokenizer / video_token / "
                                "video_processor: not a video processor; use --input-format images")
-        if self.video_token != VIDEO_TOKEN:
-            raise RuntimeError(f"{model_id} uses video token {self.video_token!r}; "
-                               f"VIDEO_CHAT_TEMPLATE is written for {VIDEO_TOKEN!r}")
+        if self.video_token == VIDEO_TOKEN:
+            self.chat_format = "llava_mistral"
+        elif self.video_token == PLM_VIDEO_TOKEN and proc_name == PLM_PROCESSOR_CLASS:
+            self.chat_format = "perception_lm"
+        else:
+            raise RuntimeError(f"{model_id} ({proc_name}) uses video token {self.video_token!r}; "
+                               f"supported: {VIDEO_TOKEN!r} (VIDEO_CHAT_TEMPLATE, LLaVA-NeXT-Video) "
+                               f"and {PLM_VIDEO_TOKEN!r} ({PLM_PROCESSOR_CLASS})")
         self.video_token_id = self.tokenizer.convert_tokens_to_ids(self.video_token)
         config_id = getattr(config, "video_token_index", getattr(config, "video_token_id", None))
         if (self.video_token_id is None or self.video_token_id == self.tokenizer.unk_token_id
@@ -1495,7 +1614,10 @@ class HFVideoObserver:
         self.image_token_id = self.tokenizer.convert_tokens_to_ids(self.image_token)
         if self.image_token_id == self.tokenizer.unk_token_id:
             self.image_token_id = None   # no image token: nothing to check for
-        shipped_renders_video = self._check_chat_template(model_id)
+        if self.chat_format == "perception_lm":
+            shipped_renders_video = self._check_plm_chat_template(model_id)
+        else:
+            shipped_renders_video = self._check_chat_template(model_id)
 
         torch_dtype = {"bfloat16": torch.bfloat16, "float16": torch.float16,
                        "float32": torch.float32}[dtype]
@@ -1513,7 +1635,9 @@ class HFVideoObserver:
             "transformers_version": transformers.__version__,
             "torch_version": getattr(torch, "__version__", None), "dtype": dtype,
             "video_token": self.video_token, "video_token_id": self.video_token_id,
-            "chat_template": "aux_library.VIDEO_CHAT_TEMPLATE",
+            "chat_format": self.chat_format,
+            "chat_template": ("aux_library.VIDEO_CHAT_TEMPLATE" if self.chat_format == "llava_mistral"
+                              else "the checkpoint's own (checked against render_plm_chat)"),
             "shipped_chat_template_renders_video": shipped_renders_video,
             "max_position_embeddings": self.max_positions,
         }
@@ -1567,6 +1691,36 @@ class HFVideoObserver:
                   flush=True)
         return in_place
 
+    def _check_plm_chat_template(self, model_id: str) -> bool:
+        """The checkpoint's own template must render exactly like render_plm_chat().
+
+        Probes a video between two padded text items (videos first, texts
+        trimmed and joined) and a text-only turn. Returns True: the template
+        renders a video item, before all text.
+        """
+        bos = getattr(self.tokenizer, "bos_token", None)
+        if not bos:
+            raise RuntimeError(f"the tokenizer of {model_id} has no bos_token")
+        probes = (
+            [{"role": "system", "content": " SYSTEM PROBE\n"},
+             {"role": "user", "content": [{"type": "text", "text": "BEFORE\n"}, {"type": "video"},
+                                          {"type": "text", "text": "\nAFTER "}]}],
+            [{"role": "system", "content": "SYSTEM PROBE"},
+             {"role": "user", "content": [{"type": "text", "text": "USER PROBE"}]}],
+        )
+        for probe in probes:
+            try:
+                shipped = self._render(probe, None)
+            except Exception as exc:  # pylint: disable=broad-except
+                raise RuntimeError(f"the chat template of {model_id} fails on {probe!r} "
+                                   f"({type(exc).__name__}: {exc})") from exc
+            expected = render_plm_chat(probe, bos, self.video_token, self.image_token)
+            if shipped != expected:
+                raise RuntimeError(f"{model_id} renders {probe!r} as {shipped!r}, but "
+                                   f"render_plm_chat() gives {expected!r}: its chat template is not "
+                                   "PLM_CHAT_TEMPLATE; update the Perception-LM format")
+        return True
+
     @staticmethod
     def load_frame(path: str, size: Sequence[int]) -> np.ndarray:
         from PIL import Image
@@ -1582,13 +1736,31 @@ class HFVideoObserver:
         messages, videos = build_video_request(system_prompt, segments, clips, frame_size,
                                                self.load_frame, video_token=self.video_token,
                                                image_token=self.image_token)
-        prompt = self._render(messages, VIDEO_CHAT_TEMPLATE)
-        expected = render_video_chat(messages, self.video_token, self.image_token)
-        if prompt != expected:
-            raise RuntimeError("apply_chat_template rendered VIDEO_CHAT_TEMPLATE differently from "
-                               "render_video_chat(); refusing to guess where the videos are")
-        check_video_prompt(prompt, [c["label"] for c in clips], self.video_token, self.image_token)
-        kwargs = {"text": [prompt], "return_tensors": "pt"}
+        kwargs = {"return_tensors": "pt"}
+        if self.chat_format == "perception_lm":
+            # The checkpoint's template: the clip opens the user turn, then the text.
+            messages = plm_messages(messages)
+            prompt = self._render(messages, None)
+            expected = render_plm_chat(messages, self.tokenizer.bos_token, self.video_token,
+                                       self.image_token)
+            if prompt != expected:
+                raise RuntimeError("the Perception-LM chat template rendered differently from "
+                                   "render_plm_chat(); refusing to guess where the video is")
+            check_plm_prompt(prompt, len(clips), self.video_token, self.image_token)
+            # The template writes the BOS itself (the processor would add a second one),
+            # and every frame we send must reach the model (no frame sampling).
+            kwargs["add_special_tokens"] = False
+            if videos:
+                kwargs["do_sample_frames"] = False
+        else:
+            prompt = self._render(messages, VIDEO_CHAT_TEMPLATE)
+            expected = render_video_chat(messages, self.video_token, self.image_token)
+            if prompt != expected:
+                raise RuntimeError("apply_chat_template rendered VIDEO_CHAT_TEMPLATE differently from "
+                                   "render_video_chat(); refusing to guess where the videos are")
+            check_video_prompt(prompt, [c["label"] for c in clips], self.video_token,
+                               self.image_token)
+        kwargs["text"] = [prompt]
         if videos:
             kwargs["videos"] = videos
         inputs = self.processor(**kwargs)
@@ -1703,7 +1875,8 @@ def resolve_input_format(requested: str, model_id: str, backend: str, revision: 
     """(input format, reason) for --input-format.
 
     auto: video when the model id contains "video" (any case) or, for the hf
-    backend, a config architectures name contains "Video"; images otherwise.
+    backend, a config architectures name contains "Video" or starts with
+    "PerceptionLM"; images otherwise.
     """
     if requested in INPUT_FORMATS:
         return requested, "requested"
@@ -1721,7 +1894,7 @@ def resolve_input_format(requested: str, model_id: str, backend: str, revision: 
     if archs is None:
         return "images", ("auto: the model id does not contain 'video'; config architectures "
                           "unreadable here (transformers not installed)")
-    video_archs = [a for a in archs if "Video" in a]
+    video_archs = [a for a in archs if "Video" in a or a.startswith("PerceptionLM")]
     if video_archs:
         return "video", f"auto: config architectures {video_archs}"
     return "images", f"auto: config architectures {archs} name no video model"
@@ -2010,7 +2183,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--input-format", default="auto", choices=("auto",) + INPUT_FORMATS,
                    help="images: one image per frame (Gemma-3); video: one video per parent for "
                         "a video-native model (LLaVA-NeXT-Video); auto: video when the model id "
-                        "contains 'video' or (hf) its config architectures name a Video model")
+                        "contains 'video' or (hf) its config architectures name a Video or PerceptionLM model")
     return p
 
 
