@@ -288,6 +288,27 @@ def test_fake_render_clip_window_halfcheetah(fake_capture):
     assert tel["rendered"] is True
 
 
+def test_fake_render_every_episode_unless_render_episodes(fake_capture):
+    clip = ("--clip-start", "20", "--clip-frames", "3", "--clip-stride", "3", "--max-steps", "30",
+            "--episodes", "2")
+    # Default: both episodes get their frames.
+    out_dir, tel, manifest = fake_capture("HalfCheetah-v4", *clip)
+    assert [(f["episode"], f["step"]) for f in tel["frames"]] == [
+        (0, 20), (0, 23), (0, 26), (1, 20), (1, 23), (1, 26)]
+    assert manifest["render_episodes"] is None and manifest["num_frames"] == 6
+    # --render-episodes 1: frames for episode 0 only; states and summaries for both.
+    out_dir, tel, manifest = fake_capture("HalfCheetah-v4", *clip, "--render-episodes", "1",
+                                          out="first_only")
+    assert [(f["episode"], f["step"]) for f in tel["frames"]] == [(0, 20), (0, 23), (0, 26)]
+    assert _png_steps(out_dir, tel) == [20, 23, 26]
+    assert len(list((out_dir / "frames").glob("*.png"))) == 3
+    assert manifest["render_episodes"] == 1 and manifest["frame_index"] == tel["frames"]
+    assert [ep["frame_steps"] for ep in tel["episodes"]] == [[20, 23, 26]] * 2
+    assert max(t for t, _ in StepStampRender.log) == 26 and len(StepStampRender.log) == 9
+    with np.load(out_dir / "states.npz") as states:
+        assert np.bincount(states["episode"]).tolist() == [30, 30]
+
+
 def test_fake_render_clip_tail_on_fall_walker2d(fake_capture):
     # Zero torque: the walker collapses and terminates long before step 400.
     out_dir, tel, _ = fake_capture("Walker2d-v5")

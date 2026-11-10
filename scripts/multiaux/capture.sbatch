@@ -22,6 +22,13 @@
 #   MIN_TOP (2), MIN_BOTTOM (2): fewer successful captures of a role fails the job,
 #   so the emit job (afterok) never runs on a lopsided contrast.
 #   CAPTURE_ROOT ($MULTIAUX_ROOT/stage1/captures): where the captures go.
+#   EPISODES (1): episodes rolled out per gene (--episodes; reset seeds 1000,
+#   1001, ...). All of them go to states.npz and telemetry.json. The axis
+#   discovery screen (src/axis_discovery.py, AXES.md) needs EPISODES=3: its
+#   stability rule compares an axis between two episodes of the same gene.
+#   RENDER_EPISODES (1): frames are written for the first this many episodes
+#   only (--render-episodes), so EPISODES=3 still writes one clip per gene and
+#   not three times the files (PACE scratch is file-count limited).
 # Roles other than top/bottom (any plain name, e.g. "probe" from
 # select_probe_genes.py) are accepted only with MIN_TOP=0 MIN_BOTTOM=0; the job
 # then fails only when no capture at all succeeded. The VLM perception probe:
@@ -44,10 +51,17 @@ ENV_ID="${ENV_ID:-Walker2d-v5}"
 MIN_TOP="${MIN_TOP:-2}"
 MIN_BOTTOM="${MIN_BOTTOM:-2}"
 CAPTURE_ROOT="${CAPTURE_ROOT:-$MULTIAUX_ROOT/stage1/captures}"
+EPISODES="${EPISODES:-1}"
+RENDER_EPISODES="${RENDER_EPISODES:-1}"
+case "$EPISODES$RENDER_EPISODES" in
+    *[!0-9]*|"") ma_die "EPISODES=$EPISODES and RENDER_EPISODES=$RENDER_EPISODES must be positive integers" ;;
+esac
+{ [ "$EPISODES" -ge 1 ] && [ "$RENDER_EPISODES" -ge 1 ]; } \
+    || ma_die "EPISODES=$EPISODES and RENDER_EPISODES=$RENDER_EPISODES must be >= 1"
 [ -f "$PARENTS_FILE" ] || ma_die "PARENTS_FILE=$PARENTS_FILE does not exist (run select_parents.py)"
 mkdir -p "$CAPTURE_ROOT"
 
-echo "[capture] $(hostname) job ${SLURM_JOB_ID:-local}, parents from $PARENTS_FILE"
+echo "[capture] $(hostname) job ${SLURM_JOB_ID:-local}, parents from $PARENTS_FILE, $EPISODES episode(s) per gene (frames for the first $RENDER_EPISODES)"
 if command -v module >/dev/null 2>&1; then module load cuda 2>/dev/null || true; fi
 nvidia-smi -L 2>/dev/null || echo "[capture] no GPU visible; EGL rendering will likely fail"
 nvidia-smi -L >/dev/null 2>&1 && unset JAX_PLATFORMS
@@ -75,7 +89,8 @@ while read -r GENE ROLE RUN_DIR _; do
         rm -rf "$PARTIAL" && mkdir -p "$CAPTURE_ROOT/.partial"
         ma_in_xqc python "$MULTIAUX_REPO/sota/XQC/capture_xqc_rollout.py" \
             --run-dir "$RUN_DIR" --seed-index 0 --env "$ENV_ID" --out-dir "$PARTIAL" \
-            --episodes 1 --max-steps 1000 --frame-mode clip --clip-start 400 --clip-frames 16 \
+            --episodes "$EPISODES" --render-episodes "$RENDER_EPISODES" --max-steps 1000 \
+            --frame-mode clip --clip-start 400 --clip-frames 16 \
             --clip-stride 8 --recolor-legs < /dev/null
         RC=$?
         if [ "$RC" -eq 0 ] && captured "$PARTIAL"; then

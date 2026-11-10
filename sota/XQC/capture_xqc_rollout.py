@@ -26,6 +26,9 @@ Frames (--frame-mode):
            those rendered every render_stride steps.
 The steps kept are decided by FramePlan.select from the episode length alone, so
 ``frame_steps`` in each episode summary is meaningful with --no-render too.
+Frames are written for every episode unless --render-episodes N limits them to
+the first N (the later episodes still go to states.npz and telemetry.json, and
+their summaries keep ``frame_steps``; frame_index lists only written frames).
 Frame labels: each telemetry["frames"] entry carries its episode and step, and
 the file name repeats them. The step is never drawn into the image: a
 shuffled-frames control would otherwise hand the VLM the true order.
@@ -484,7 +487,11 @@ def parse_args(argv=None):
                    help="paint the legs red/blue by geom name (Walker2d, HalfCheetah)")
     p.add_argument("--no-render", action="store_true",
                    help="never call env.render (no frames written); telemetry and states only")
+    p.add_argument("--render-episodes", type=int, default=None, metavar="N",
+                   help="write frames for the first N episodes only (default: every episode)")
     args = p.parse_args(argv)
+    if args.render_episodes is not None and args.render_episodes < 1:
+        p.error("--render-episodes must be >= 1 (use --no-render for no frames)")
     if args.episodes < 1 or args.max_steps < 1 or args.render_stride < 1 or args.max_side < 16:
         p.error("--episodes, --max-steps and --render-stride must be >= 1, --max-side >= 16")
     return args
@@ -550,9 +557,10 @@ def main(argv=None):
     order = 0
     for ep in range(args.episodes):
         reset_seed = args.base_reset_seed + ep
+        render_ep = render and (args.render_episodes is None or ep < args.render_episodes)
         frames, summary, series, states, leg_colors = rollout_single_seed(
             agent, num_seeds, env_name, args.seed_index, ep, reset_seed, horizon, plan,
-            max_side=args.max_side, render=render, recolor=args.recolor_legs,
+            max_side=args.max_side, render=render_ep, recolor=args.recolor_legs,
             series_stride=args.render_stride)
         telemetry["episodes"].append(summary)
         telemetry["series"][str(ep)] = series
@@ -587,6 +595,7 @@ def main(argv=None):
         "clip": clip,
         "bookend": bookend,
         "rendered": render,
+        "render_episodes": args.render_episodes,
         "num_frames": len(telemetry["frames"]),
         "frame_index": telemetry["frames"],
     }

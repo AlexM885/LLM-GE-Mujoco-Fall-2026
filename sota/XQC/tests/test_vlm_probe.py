@@ -916,6 +916,7 @@ if gene in os.environ.get("FAKE_CAPTURE_FAIL", "").split(","):
 os.makedirs(a.out_dir, exist_ok=True)
 for name in ("manifest.json", "states.npz"):
     open(os.path.join(a.out_dir, name), "w").write("{}")
+open(os.path.join(a.out_dir, "argv.txt"), "w").write(" ".join(sys.argv[1:]))
 """
 
 
@@ -934,7 +935,8 @@ def _capture_env(tmp_path, parents, **extra):
     pfile = tmp_path / "parents.txt"
     pfile.write_text(parents)
     env = {k: v for k, v in os.environ.items()
-           if k not in ("CAPTURE_ROOT", "MIN_TOP", "MIN_BOTTOM", "PARENTS_FILE", "SLURM_JOB_ID")}
+           if k not in ("CAPTURE_ROOT", "MIN_TOP", "MIN_BOTTOM", "PARENTS_FILE", "SLURM_JOB_ID",
+                        "EPISODES", "RENDER_EPISODES")}
     env.update(PATH=f"{bin_dir}:{os.environ['PATH']}", MULTIAUX_ROOT=str(tmp_path / "ma"),
                MULTIAUX_REPO=str(repo), PARENTS_FILE=str(pfile), **extra)
     return env
@@ -973,6 +975,27 @@ def test_capture_sbatch_default_root_unchanged(tmp_path):
     env = _capture_env(tmp_path, "g_e top /r\ng_f bottom /r\n", FAKE_CAPTURE_FAIL="g_e,g_f")
     r = _run_capture(env)
     assert r.returncode != 0 and "not enough captures" in r.stderr
+
+
+def test_capture_sbatch_episodes(tmp_path):
+    parents = "g_a top /r\ng_b top /r\ng_c bottom /r\ng_d bottom /r\n"
+    captures = tmp_path / "ma" / "stage1" / "captures"
+    # Default: one episode, as before EPISODES existed.
+    r = _run_capture(_capture_env(tmp_path, parents))
+    assert r.returncode == 0, r.stdout + r.stderr
+    argv = (captures / "g_a" / "argv.txt").read_text()
+    assert "--episodes 1 --render-episodes 1 --max-steps 1000" in argv
+    assert "--clip-start 400 --clip-frames 16 --clip-stride 8 --recolor-legs" in argv
+    # EPISODES=3 (the axis discovery screen): three episodes, frames for the first only.
+    other = tmp_path / "ma" / "axes" / "captures"
+    r = _run_capture(_capture_env(tmp_path, parents, EPISODES="3", CAPTURE_ROOT=str(other)))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "--episodes 3 --render-episodes 1 " in (other / "g_a" / "argv.txt").read_text()
+    assert "3 episode(s) per gene" in r.stdout
+    for bad in ({"EPISODES": "0"}, {"EPISODES": "two"}, {"RENDER_EPISODES": "0"}):
+        r = _run_capture(_capture_env(tmp_path, parents, CAPTURE_ROOT=str(tmp_path / "bad"), **bad))
+        assert r.returncode != 0 and "must be" in r.stderr
+        assert not (tmp_path / "bad" / "g_a").exists()
 
 
 def _probe_env(tmp_path, **extra):
