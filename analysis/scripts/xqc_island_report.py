@@ -22,7 +22,7 @@ every gene file, results CSV and stats JSON of the run into --out/data/.
 
 Multi-objective runs (LLMGE_ARCHIVE=mome: each archive cell holds a Pareto front)
 are detected from the checkpoint. genes.csv then also has speed (mean_return_forward),
-effort (-mean_return_ctrl), foot_contact_0/1 and the gene's foot-contact cell;
+effort (-mean_return_ctrl), foot_contact_0/1 and the gene's archive cell;
 generations.csv has the archive metrics, all with the fixed reference point
 REFERENCE = (speed 0, effort 600) so they compare across runs:
   archive_cells / coverage_pct   filled cells of the MAP_BINS x MAP_BINS grid
@@ -35,6 +35,9 @@ non-dominated ones joined as a staircase), foot_contact_map.png (best score in
 each foot-contact cell of the final archive) and archive_growth.png (filled cells
 and hypervolume after each generation; generations where every gene failed are
 shaded). --highlight GENE_ID=LABEL (repeatable) labels genes on the first two.
+The archive grid (axes, ranges, bins) is read from the run's newest checkpoint
+(MAP_ELITES_GRID, written by run_improved.py); checkpoints without it are the
+default foot-contact grid, 32 x 32. genes.csv gets a column per archive axis.
 analysis/results is gitignored (**/results/), so commit a report with git add -f.
 """
 
@@ -52,7 +55,8 @@ import numpy as np
 LLMGE = "sota/XQC/llmge"
 FAILED = -999999.0
 REFERENCE = (0.0, 600.0)   # (speed, effort); constants_Mujoco.MOME_REFERENCE_POINT = (0, -600)
-MAP_BINS = 32              # constants_Mujoco.py, LLMGE_ARCHIVE=mome
+MAP_BINS = 32              # constants_Mujoco.py; load_grid() replaces both from the run's checkpoint
+DESCRIPTORS = [("foot_contact_0", 0.0, 1.0), ("foot_contact_1", 0.0, 1.0)]
 
 
 def is_mome(archive):
@@ -82,8 +86,28 @@ def pareto(points):
                   if not any(q[0] >= p[0] and q[1] <= p[1] and q != p for q in points))
 
 
-def cell_of(fc0, fc1):
-    return tuple(min(int(min(max(x, 0.0), 1.0) * MAP_BINS), MAP_BINS - 1) for x in (fc0, fc1))
+def load_grid(run):
+    """Adopt the grid recorded in the run's newest checkpoint, if it has one."""
+    global MAP_BINS, DESCRIPTORS
+    ckpts = sorted(glob.glob(f"{run}/island_*/checkpoint_gen_*.pkl"),
+                   key=lambda p: int(p.rsplit("_", 1)[1][:-4]))
+    if not ckpts:
+        return
+    with open(ckpts[-1], "rb") as f:
+        grid = pickle.load(f).get("MAP_ELITES_GRID")
+    if grid:
+        MAP_BINS, DESCRIPTORS = int(grid["bins"]), [tuple(d) for d in grid["descriptors"]]
+
+
+def cell_of(res):
+    """The gene's cell on the run's grid (run_improved.get_bin), or None."""
+    cell = []
+    for name, lo, hi in DESCRIPTORS:
+        x = res.get(name, float("nan"))
+        if not np.isfinite(x):
+            return None
+        cell.append(min(int(min(max((x - lo) / (hi - lo), 0.0), 1.0) * MAP_BINS), MAP_BINS - 1))
+    return tuple(cell)
 
 
 def load_cfg(path):
@@ -120,6 +144,7 @@ def main():
             first_seen.setdefault(k, g)
         ancestry.update(gd["GLOBAL_DATA_ANCESTRY"])
 
+    load_grid(args.run)
     seed_cfg = load_cfg(f"{LLMGE}/network.py")
     os.makedirs(f"{args.out}/data/models", exist_ok=True)
     os.makedirs(f"{args.out}/data/results", exist_ok=True)
@@ -155,7 +180,8 @@ def main():
                   "effort": -res["mean_return_ctrl"] if ok else "",
                   "foot_contact_0": res["foot_contact_0"] if ok else "",
                   "foot_contact_1": res["foot_contact_1"] if ok else "",
-                  "cell": " ".join(map(str, cell_of(res["foot_contact_0"], res["foot_contact_1"]))) if ok else ""}
+                  **{name: res.get(name, "") if ok else "" for name, _, _ in DESCRIPTORS},
+                  "cell": " ".join(map(str, cell_of(res) or ())) if ok else ""}
         rows.append({
             "gene_id": gene, "generation": gen, "origin": origin, "operator": anc["MUTATE_TYPE"][-1],
             "parent": parent, "status": status, "error": stats.get("error", ""),
@@ -197,7 +223,7 @@ def main():
             qd = round(sum(score.get(ind[0], 0.0) for ind in members(archive)), 1)
             if is_mome(archive):
                 done = [objs[r["gene_id"]] for r in rows if r["generation"] <= g and r["gene_id"] in objs]
-                mo = {"coverage_pct": round(100 * cells / MAP_BINS ** 2, 2),
+                mo = {"coverage_pct": round(100 * cells / MAP_BINS ** len(DESCRIPTORS), 2),
                       "archive_genes": len(members(archive)),
                       "moqd_score": round(sum(hypervolume([objs[i[0]] for i in v if i[0] in objs])
                                               for v in archive.values()), 1),
@@ -355,7 +381,7 @@ def plot_growth(gen_rows, path):
     dead = [r["generation"] for r in gr if r["evaluated"] and not r["ok"]]
     fig, axes = plt.subplots(2, 1, figsize=(8, 6), sharex=True)
     fig.patch.set_facecolor(bg)
-    series = [([r["archive_cells"] for r in gr], f"Filled cells (of {MAP_BINS * MAP_BINS})", "{x:,.0f}"),
+    series = [([r["archive_cells"] for r in gr], f"Filled cells (of {MAP_BINS ** len(DESCRIPTORS)})", "{x:,.0f}"),
               ([r["global_hypervolume"] / 1e6 for r in gr], "Hypervolume (millions)", "{x:.2f}")]
     for ax, (ys, label, fmt) in zip(axes, series):
         for g in dead:
@@ -377,7 +403,9 @@ def plot_growth(gen_rows, path):
 
 
 def plot_cells(archive, score, path, rows=None, marks=None):
-    """Best score in each filled foot-contact cell of the final archive."""
+    """Best score in each filled cell of the final archive (two archive axes)."""
+    (x_name, x_lo, x_hi), (y_name, y_lo, y_hi) = DESCRIPTORS
+    foot_contact = [x_name, y_name] == ["foot_contact_0", "foot_contact_1"]
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -392,17 +420,18 @@ def plot_cells(archive, score, path, rows=None, marks=None):
     fig.patch.set_facecolor(bg)
     # Blues from 15% up, so cells with a score near 0 are still visible.
     cmap = matplotlib.colors.ListedColormap(plt.get_cmap("Blues")(np.linspace(0.15, 1.0, 256)))
-    im = ax.imshow(grid_vals, origin="lower", extent=(0, 1, 0, 1), cmap=cmap, interpolation="nearest")
+    im = ax.imshow(grid_vals, origin="lower", extent=(x_lo, x_hi, y_lo, y_hi), cmap=cmap,
+                   interpolation="nearest", aspect="auto")
     cb = fig.colorbar(im, ax=ax, fraction=0.046)
     cb.set_label("Best score in cell", color=ink)
-    ax.set_xlabel("Back foot on the ground (share of steps)", color=ink)
-    ax.set_ylabel("Front foot on the ground (share of steps)", color=ink)
-    ax.set_title(f"Running styles found: {len(archive)} of {MAP_BINS * MAP_BINS} cells", loc="left",
+    ax.set_xlabel("Back foot on the ground (share of steps)" if foot_contact else x_name, color=ink)
+    ax.set_ylabel("Front foot on the ground (share of steps)" if foot_contact else y_name, color=ink)
+    ax.set_title(f"Running styles found: {len(archive)} of {MAP_BINS ** len(DESCRIPTORS)} cells", loc="left",
                  fontsize=12, color=ink)
     _style(ax, muted, grid, bg)
     ax.grid(False)
     if rows:
-        _label_genes(ax, rows, marks, lambda r: (r["foot_contact_0"], r["foot_contact_1"]), ink, bg)
+        _label_genes(ax, rows, marks, lambda r: (r[x_name], r[y_name]), ink, bg)
     fig.tight_layout()
     fig.savefig(path, dpi=160)
 

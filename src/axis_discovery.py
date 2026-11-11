@@ -108,6 +108,26 @@ Subcommands (see scripts/multiaux/AXES.md for the protocol):
             row per shown frame step, nothing a viewer could not see, no return
     report  screen the arms' axes and compare the induced archives ->
             OUT/report.json, OUT/report.md   (aliases: screen, compare)
+    runs    compare evolution runs that used different archive axes, from their
+            results CSVs alone -> OUT/runs.json, OUT/runs.md (see "Evolution runs")
+
+Evolution runs. Every Walker2d XQC gene logs foot_contact_0/1, the four axes of
+scripts/multiaux/axes_selected.json and the panel as panel_<name> in its results
+CSV (sota/XQC/behavior_axes.py), whatever axes its run's archive used, so runs
+are compared without captures. ``runs`` takes NAME=RUN_DIR per run: the driver's
+RUN_DIR/island_*/gene_log.csv lists the run's genes in evaluation order and
+archive_log.csv its own grid (axes, ranges, bins). Valid genes = trained (a
+finite mean_reward above the failure sentinel); --first N keeps each run's
+first N of them, to compare runs at equal progress. Per run and per axis pair
+(the run's own, every other run's, and the arms of --axes-file plus the
+foot-contact baseline) all its valid genes are re-binned on that pair's fixed
+[lo, hi] ranges, GRID bins per axis, values clipped into the edge bins as the
+driver does, elite = highest return (ties: the earlier gene): cells filled, raw
+QD (sum of elite returns, what the driver prints), QD above the lowest return
+of any compared run, best and mean elite. The yardstick is the panel z-scored
+over the valid genes of all compared runs together, so its numbers share one
+scale; each elite set is read against the top-K-by-return and random-K subsets
+of its own run's valid genes.
 
 Usage:
     python src/axis_discovery.py sets --captures ROOT/axes/captures --out ROOT/axes
@@ -115,6 +135,8 @@ Usage:
         --sets ROOT/axes/sets.json --out ROOT/axes/digests
     python src/axis_discovery.py report --captures ROOT/axes/captures \
         --axes ROOT/axes/proposals/*.json --out ROOT/axes/report
+    python src/axis_discovery.py runs --run baseline=REPO/axes_baseline_s0 \
+        --run vlm=REPO/axes_vlm_s0 --run text=REPO/axes_text_s0 --out ROOT/axes/runs
 
 numpy + standard library only (Python 3.8+).
 """
@@ -644,12 +666,18 @@ def screen_arm(arm: dict, dataset: Dataset, baseline: Sequence[tuple], gate: boo
 # Archives
 # --------------------------------------------------------------------------- #
 def build_archive(x: Sequence[float], y: Sequence[float], returns: Sequence[float],
-                  grid: int = GRID) -> dict:
+                  grid: int = GRID, ranges: Sequence | None = None,
+                  floor: float | None = None) -> dict:
     """GRID x GRID archive over two axes; elite per cell = highest return (ties:
-    the earlier gene). Genes with a non-finite value on either axis are unplaced."""
+    the earlier gene). Genes with a non-finite value on either axis are unplaced.
+
+    ranges ((x_lo, x_hi), (y_lo, y_hi)) fixes the bin ranges (default: each
+    axis' 2nd..98th percentile); floor is the return subtracted in the QD score
+    (default: the lowest of ``returns``)."""
     returns = np.asarray(returns, dtype=float)
-    ix, x_lo, x_hi = bin_indices(x, grid)
-    iy, y_lo, y_hi = bin_indices(y, grid)
+    (x_lo, x_hi), (y_lo, y_hi) = ranges if ranges is not None else ((None, None), (None, None))
+    ix, x_lo, x_hi = bin_indices(x, grid, x_lo, x_hi)
+    iy, y_lo, y_hi = bin_indices(y, grid, y_lo, y_hi)
     cells = {}
     for gene in range(len(returns)):
         if ix[gene] < 0 or iy[gene] < 0:
@@ -659,7 +687,8 @@ def build_archive(x: Sequence[float], y: Sequence[float], returns: Sequence[floa
             cells[cell] = gene
     elites = sorted(cells.values())
     elite_returns = returns[elites]
-    floor = float(returns.min()) if len(returns) else float("nan")
+    if floor is None:
+        floor = float(returns.min()) if len(returns) else float("nan")
     return {"grid": grid, "cells": grid * grid, "filled": len(elites), "elites": elites,
             "elite_cells": {gene: cell for cell, gene in cells.items()},
             "unplaced": int(np.sum((ix < 0) | (iy < 0))),
@@ -727,6 +756,16 @@ class Yardstick:
         upper = self.dist[np.triu_indices(len(z), k=1)]
         median = float(np.median(upper)) if len(upper) else 0.0
         self.bandwidth = median if median > 0 else 1.0
+
+    def restrict(self, members: Sequence[int]) -> "Yardstick":
+        """The same yardstick (scaling, bins, bandwidth) over a subset of its genes:
+        its baselines are then drawn from those genes only."""
+        members = np.asarray(members, dtype=int)
+        part = object.__new__(Yardstick)
+        part.names, part.missing, part.bandwidth = self.names, self.missing, self.bandwidth
+        part.bins, part.z = self.bins[members], self.z[members]
+        part.dist = self.dist[np.ix_(members, members)]
+        return part
 
     def measure(self, members: Sequence[int]) -> dict:
         """The three numbers for the gene subset ``members`` (indices into the valid genes)."""
@@ -1175,6 +1214,247 @@ def build_digest(root: str, gene_ids: Sequence[str], episode: int = 0) -> tuple:
 
 
 # --------------------------------------------------------------------------- #
+# Evolution runs (results CSVs, no captures)
+# --------------------------------------------------------------------------- #
+FAILED_RETURN = -999999.0   # train_xqc_gene.py's sentinel for a gene that did not train
+RETURN_COLUMN = "mean_reward"
+PANEL_PREFIX = "panel_"     # sota/XQC/behavior_axes.py
+_REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_RESULTS = os.path.join(_REPO, "sota", "XQC", "llmge", "results")
+DEFAULT_AXES_FILE = os.path.join(_REPO, "scripts", "multiaux", "axes_selected.json")
+BASELINE_PAIR = (("foot_contact_0", 0.0, 1.0), ("foot_contact_1", 0.0, 1.0))
+
+
+def read_results_row(path: str) -> dict | None:
+    """{column: float} of a gene's results CSV (last row, by name), or None if
+    there is no readable file. A cell that is not a number is NaN."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = [line.strip() for line in f if line.strip()]
+    except OSError:
+        return None
+    if len(lines) < 2:
+        return None
+    row = {}
+    for name, value in zip(lines[0].split(","), lines[-1].split(",")):
+        try:
+            row[name.strip()] = float(value)
+        except ValueError:
+            row[name.strip()] = float("nan")
+    return row
+
+
+def parse_axis_pair(text: str) -> tuple:
+    """((name, lo, hi), (name, lo, hi)) from "name:lo:hi;name:lo:hi" ("," also separates)."""
+    pair = []
+    for part in text.replace(";", ",").split(","):
+        fields = part.strip().split(":")
+        try:
+            pair.append((fields[0].strip(), float(fields[1]), float(fields[2])))
+        except (IndexError, ValueError):
+            raise AxisError(f"bad axis {part!r} in {text!r}: expected name:lo:hi") from None
+    if len(pair) != ARCHIVE_AXES:
+        raise AxisError(f"{text!r}: the comparison needs exactly {ARCHIVE_AXES} axes, got {len(pair)}")
+    return tuple(pair)
+
+
+def selected_axis_pairs(path: str) -> dict:
+    """{arm: axis pair} from axes_selected.json, plus the foot-contact baseline."""
+    pairs = {BASELINE_ARM: BASELINE_PAIR}
+    try:
+        with open(path, encoding="utf-8") as f:
+            arms = json.load(f)["arms"]
+        for arm, axes in arms.items():
+            pairs[arm] = tuple((a["name"], float(a["lo"]), float(a["hi"])) for a in axes)
+            if len(pairs[arm]) != ARCHIVE_AXES:
+                raise AxisError(f"{path}: arm {arm} has {len(pairs[arm])} axes, need {ARCHIVE_AXES}")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise AxisError(f"cannot read the selected axes {path}: {exc}") from exc
+    return pairs
+
+
+def _read_csv_rows(path: str) -> list:
+    with open(path, encoding="utf-8") as f:
+        lines = [line.rstrip("\n") for line in f if line.strip()]
+    header = lines[0].split(",")
+    return [dict(zip(header, line.split(","))) for line in lines[1:]]
+
+
+def load_run(name: str, run_dir: str, results_dir: str, first: int | None = None) -> dict:
+    """One run's genes from the driver's logs and the results CSVs.
+
+    Returns {"name", "dir", "own": axis pair, "bins", "logged", "evaluated"
+    (distinct genes), "ids"/"rows" of the valid genes in evaluation order (cut
+    to ``first``), "logged_cells" (the driver's own count, None if
+    the cut makes it incomparable), "generations"}.
+    """
+    islands = [d for d in sorted(os.listdir(run_dir)) if d.startswith("island_")] \
+        if os.path.isdir(run_dir) else []
+    logs = [os.path.join(run_dir, d) for d in islands
+            if os.path.isfile(os.path.join(run_dir, d, "gene_log.csv"))]
+    if len(logs) != 1:
+        raise AxisError(f"run {name}: expected one {run_dir}/island_*/gene_log.csv, found {len(logs)} "
+                        "(written by run_improved.py after each generation)")
+    try:
+        gene_rows = _read_csv_rows(os.path.join(logs[0], "gene_log.csv"))
+        archive_rows = _read_csv_rows(os.path.join(logs[0], "archive_log.csv"))
+        own = parse_axis_pair(archive_rows[-1]["descriptors"])
+        bins = int(archive_rows[-1]["bins"])
+        logged_cells = int(archive_rows[-1]["cells"])
+    except (OSError, IndexError, KeyError, ValueError) as exc:
+        raise AxisError(f"run {name}: cannot read gene_log.csv / archive_log.csv in {logs[0]}: {exc}") from exc
+    seen, ids, rows = set(), [], []
+    for entry in gene_rows:
+        gene_id = entry.get("gene_id", "")
+        if not gene_id or gene_id in seen:
+            continue    # an unchanged offspring is its parent again, not a new gene
+        seen.add(gene_id)
+        row = read_results_row(os.path.join(results_dir, f"{gene_id}_results.csv"))
+        if row is None or not math.isfinite(row.get(RETURN_COLUMN, float("nan"))) \
+                or row[RETURN_COLUMN] <= FAILED_RETURN:
+            continue
+        if first is not None and len(ids) >= first:
+            continue
+        ids.append(gene_id)
+        rows.append(row)
+    cut = first is not None and len(ids) >= first
+    return {"name": name, "dir": os.path.abspath(run_dir), "own": own, "bins": bins,
+            "logged": len(gene_rows), "evaluated": len(seen), "ids": ids, "rows": rows,
+            "logged_cells": None if cut else logged_cells,
+            "generations": len({e.get("generation") for e in gene_rows})}
+
+
+def build_runs_report(runs: Sequence[dict], extra_pairs: dict | None = None, grid: int = GRID,
+                      n_subsets: int = N_SUBSETS, seed: int = SUBSET_SEED) -> dict:
+    """Compare runs (load_run results): archives on every axis pair, and the yardstick."""
+    names = [run["name"] for run in runs]
+    if len(set(names)) != len(names):
+        raise AxisError(f"duplicate run names in {names}")
+    # Axis pairs by label: each run's own grid first, then the other arms.
+    pairs = {}
+    for run in runs:
+        if run["own"] not in pairs.values():
+            pairs[run["name"]] = run["own"]
+    for label, pair in (extra_pairs or {}).items():
+        if pair not in pairs.values():
+            pairs[label if label not in pairs else f"{label} (axes file)"] = pair
+    total = sum(len(run["ids"]) for run in runs)
+    if total < 3:
+        raise AxisError(f"only {total} valid genes over all runs (need at least 3)")
+
+    def column(run, name):
+        return np.asarray([row.get(name, float("nan")) for row in run["rows"]], dtype=float)
+
+    panel_names = [name for name, _ in PANEL]
+    panel = np.vstack([np.column_stack([column(run, PANEL_PREFIX + name) for name in panel_names])
+                       for run in runs if run["ids"]])
+    yardstick = Yardstick(panel, panel_names)
+    floor = min(float(column(run, RETURN_COLUMN).min()) for run in runs if run["ids"])
+
+    out_runs, offset = [], 0
+    for run in runs:
+        n = len(run["ids"])
+        returns = column(run, RETURN_COLUMN)
+        mine = yardstick.restrict(np.arange(offset, offset + n))
+        offset += n
+        cache, archives = {}, []
+        for label, pair in pairs.items():
+            (x_name, x_lo, x_hi), (y_name, y_lo, y_hi) = pair
+            own = pair == run["own"]
+            archive = build_archive(column(run, x_name), column(run, y_name), returns,
+                                    run["bins"] if own else grid,
+                                    ranges=((x_lo, x_hi), (y_lo, y_hi)), floor=floor)
+            elites = archive["elites"]
+            archives.append({
+                "axes": label, "own": own, "names": [x_name, y_name],
+                "ranges": archive["ranges"], "grid": archive["grid"], "cells": archive["cells"],
+                "filled": archive["filled"], "unplaced": archive["unplaced"],
+                "qd_raw": float(returns[elites].sum()) if elites else 0.0,
+                "qd_score": archive["qd_score"], "best_return": archive["best_return"],
+                "mean_return": archive["mean_return"],
+                "elite_genes": [run["ids"][i] for i in elites],
+                "yardstick": compare_to_baselines(mine, elites, returns, n_subsets, seed, cache)})
+        own_filled = next((a["filled"] for a in archives if a["own"]), None)
+        out_runs.append({
+            "name": run["name"], "dir": run["dir"], "own_axes": [list(a) for a in run["own"]],
+            "bins": run["bins"], "generations": run["generations"], "logged": run["logged"],
+            "evaluated": run["evaluated"], "valid": n,
+            "best_return": float(returns.max()) if n else float("nan"),
+            "mean_return": float(returns.mean()) if n else float("nan"),
+            "missing_panel_values": int((~np.isfinite(np.column_stack(
+                [column(run, PANEL_PREFIX + name) for name in panel_names]))).sum()) if n else 0,
+            "logged_cells": run["logged_cells"],
+            "cells_match_log": None if run["logged_cells"] is None else run["logged_cells"] == own_filled,
+            "archives": archives})
+    return {"schema": SCHEMA, "kind": "runs",
+            "settings": {"grid": grid, "n_subsets": n_subsets, "seed": seed, "qd_floor": floor,
+                         "panel_z_clip": PANEL_Z_CLIP},
+            "axis_pairs": {label: [list(a) for a in pair] for label, pair in pairs.items()},
+            "panel": {"features": yardstick.names, "bandwidth": yardstick.bandwidth,
+                      "missing_values": yardstick.missing, "genes": total},
+            "runs": out_runs}
+
+
+def render_runs_markdown(report: dict) -> str:
+    settings = report["settings"]
+    lines = ["# Evolution runs: archives on every arm's axes, and the neutral yardstick", ""]
+    lines += _table(["run", "own axes", "bins", "generations", "genes evaluated", "valid",
+                     "best return", "mean return"],
+                    [[r["name"], " x ".join(a[0] for a in r["own_axes"]), r["bins"], r["generations"],
+                      r["evaluated"], r["valid"], _fmt(r["best_return"], 0), _fmt(r["mean_return"], 0)]
+                     for r in report["runs"]])
+    for r in report["runs"]:
+        if r["cells_match_log"] is False:
+            lines += [f"Note: run `{r['name']}`: {r['logged_cells']} cells in the driver's log, but its "
+                      "valid genes re-binned on its own axes fill another number (a results CSV "
+                      "changed or is missing, or a generation is not in gene_log.csv).", ""]
+    lines += ["## Axis pairs", ""]
+    lines += _table(["label", "x [lo, hi]", "y [lo, hi]"],
+                    [[label] + [f"`{n}` [{_fmt(lo, 3)}, {_fmt(hi, 3)}]" for n, lo, hi in pair]
+                     for label, pair in report["axis_pairs"].items()])
+    lines += ["## Archives", "",
+              "Every valid gene of the run re-binned on the pair's fixed ranges (values outside "
+              "fall in the edge bins), elite = highest return in the cell. A run's own pair uses "
+              f"its own bins per axis, the others {settings['grid']}. QD raw = sum of elite "
+              f"returns; QD = sum of (elite return - {_fmt(settings['qd_floor'], 1)}), the lowest "
+              "return of any compared gene. A run fills its own axes because it selected on them: "
+              "read the rows on the other pairs and the yardstick.", ""]
+    rows = []
+    for r in report["runs"]:
+        for a in r["archives"]:
+            rows.append([r["name"], a["axes"] + (" (own)" if a["own"] else ""),
+                         f"{a['filled']} / {a['cells']}", _fmt(a["qd_raw"], 0), _fmt(a["qd_score"], 0),
+                         _fmt(a["best_return"], 0), _fmt(a["mean_return"], 0), a["unplaced"]])
+    lines += _table(["run", "binned on", "cells filled", "QD raw", "QD", "best elite", "mean elite",
+                     "unplaced genes"], rows)
+    panel = report["panel"]
+    lines += ["## Neutral yardstick (held-out panel, logged as panel_ columns)", "",
+              f"Panel z-scored over the {panel['genes']} valid genes of all runs together "
+              f"({panel['missing_values']} missing values set to the mean; RBF bandwidth "
+              f"{_fmt(panel['bandwidth'])}). K = elites of the run on that pair; top-K and the "
+              f"{settings['n_subsets']} random K-subsets (seed {settings['seed']}) are drawn from the "
+              "same run's valid genes. `pct` = the elites' percentile within the random subsets.", ""]
+    labels = {"mean_pairwise_distance": "Mean pairwise distance", "vendi": "Vendi score",
+              "panel_coverage": "Panel coverage"}
+    for metric in Yardstick.METRICS:
+        rows = []
+        for r in report["runs"]:
+            for a in r["archives"]:
+                y = (a["yardstick"] or {}).get(metric)
+                if not y:
+                    rows.append([r["name"], a["axes"], 0, "", "", "", "", ""])
+                    continue
+                rows.append([r["name"], a["axes"] + (" (own)" if a["own"] else ""), a["filled"],
+                             _fmt(y["elites"]), _fmt(y["top_k_by_return"]), _fmt(y["random_mean"]),
+                             f"{_fmt(y['random_p2_5'])} .. {_fmt(y['random_p97_5'])}",
+                             _fmt(y["percentile_in_random"], 1)])
+        lines += [f"### {labels[metric]}", ""]
+        lines += _table(["run", "binned on", "K", "elites", "top-K by return", "random mean",
+                         "random 2.5 .. 97.5", "pct"], rows)
+    return "\n".join(lines).rstrip() + "\n"
+
+
+# --------------------------------------------------------------------------- #
 # CLI
 # --------------------------------------------------------------------------- #
 def build_parser() -> argparse.ArgumentParser:
@@ -1217,12 +1497,55 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--panel-arm", action="store_true",
                    help="also screen the held-out panel's own features as an arm (an upper "
                         "reference: the yardstick is not neutral for it)")
+
+    p = sub.add_parser("runs", help="compare evolution runs from their results CSVs")
+    p.add_argument("--run", action="append", required=True, metavar="NAME=RUN_DIR",
+                   help="a run directory (holds island_*/gene_log.csv); repeat per run")
+    p.add_argument("--results", default=DEFAULT_RESULTS,
+                   help="directory of <gene_id>_results.csv (default %(default)s)")
+    p.add_argument("--axes-file", default=DEFAULT_AXES_FILE,
+                   help="axes_selected.json: its arms' pairs are compared too, whether or not a "
+                        "run used them ('' = only the given runs' own pairs)")
+    p.add_argument("--out", required=True, help="output directory")
+    p.add_argument("--first", type=int, default=None, metavar="N",
+                   help="use only each run's first N valid genes (equal progress)")
+    p.add_argument("--grid", type=int, default=GRID, help="cells per axis on another run's pair")
+    p.add_argument("--subsets", type=int, default=N_SUBSETS,
+                   help="random K-subsets for the yardstick baseline")
+    p.add_argument("--seed", type=int, default=SUBSET_SEED, help="seed of the random subsets")
     return parser
+
+
+def main_runs(args) -> int:
+    if args.grid < 1 or args.subsets < 1 or (args.first is not None and args.first < 1):
+        raise AxisError("--grid, --subsets and --first must be >= 1")
+    runs = []
+    for spec in args.run:
+        name, sep, run_dir = spec.partition("=")
+        if not sep or not name.strip() or not run_dir.strip():
+            raise AxisError(f"--run {spec!r}: expected NAME=RUN_DIR")
+        runs.append(load_run(name.strip(), run_dir.strip(), args.results, args.first))
+    extra = selected_axis_pairs(args.axes_file) if args.axes_file else {}
+    report = build_runs_report(runs, extra, args.grid, args.subsets, args.seed)
+    report["results"] = os.path.abspath(args.results)
+    report["first"] = args.first
+    os.makedirs(args.out, exist_ok=True)
+    _write_json(os.path.join(args.out, "runs.json"), report)
+    _write_text(os.path.join(args.out, "runs.md"), render_runs_markdown(_jsonable(report)))
+    for run in report["runs"]:
+        own = next(a for a in run["archives"] if a["own"])
+        print(f"[axes] run {run['name']}: {run['valid']} valid of {run['evaluated']} genes; own axes "
+              f"{' x '.join(own['names'])}: {own['filled']} / {own['cells']} cells, QD raw "
+              f"{own['qd_raw']:.0f}")
+    print(f"[axes] wrote runs.json and runs.md to {args.out}")
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "runs":
+            return main_runs(args)
         if args.min_steps < 1:
             raise AxisError("--min-steps must be >= 1")
         os.makedirs(args.out, exist_ok=True)

@@ -1,7 +1,9 @@
 # Archive axis discovery: protocol
 
-Offline and exploratory. Nothing here trains a policy or changes a running
-experiment; it reads saved rollouts of already trained genes.
+Offline and exploratory: it reads saved rollouts of already trained genes and
+neither trains a policy nor changes a running experiment. The last section,
+"Evolution runs", is the follow-up that does train: the loop run on the axes
+chosen here.
 
 ## Purpose
 
@@ -164,3 +166,96 @@ Steps 3, 4 and 6 need numpy only and run in seconds on the login node.
   cells filled and against the yardstick.
 - An offline archive only re-sorts existing policies. Whether a new axis pair
   helps evolution find better or more varied policies needs a run that uses it.
+
+## Evolution runs
+
+The offline screen chose two pairs of axes (`axes_selected.json`: name,
+provenance, code and the grid range of each axis, the 2nd..98th percentile over
+the saved genes). These runs test them in the loop: the plain LLM-GE evolution
+on Walker2d-v5 with XQC genes, once per archive.
+
+| arm | archive axes |
+| --- | --- |
+| `baseline` | `foot_contact_0` x `foot_contact_1`, each over [0, 1] |
+| `vlm` | `stance_knee_crouch` x `touchdown_foot_placement` |
+| `text` | `vertical_bounce` x `torso_pitch_oscillation` |
+
+The arms differ in one setting, `LLMGE_MAP_DESCRIPTORS` (which two results
+columns index the archive, and their ranges). Identical in every arm: the seed
+gene (`sota/XQC/llmge/network.py`), prompts, operators and LLM, no reward
+shaping of any kind, a 10 x 10 grid, 10 genes per generation, generation 0
+plus 30 more (310 genes), 100,000 training steps x 3 seeds per gene, 10
+evaluation episodes per seed, parents drawn uniformly from the archive
+(`USE_LLM_EMITTERS=0`: with the emitters on, the prompts would name the axes
+and the arms would differ in more than the archive). Fitness is the plain
+return everywhere. The controller's random choices are not seeded, so one run
+per arm is one sample; repeat an arm under a new run name for more.
+
+Every gene of every arm logs all measures in its results CSV, by column name:
+`foot_contact_0/1`, the four axes above and the twelve panel measures as
+`panel_<name>` (`sota/XQC/behavior_axes.py`: the axis code is the JSON's, the
+panel is `axis_discovery.PANEL`). They are computed on the gene's evaluation
+rollouts and averaged over all seeds and episodes, like foot contact. Unlike
+the offline screen, short episodes are not left out, so that every trained
+gene has a value on every arm's axes; a value outside an axis range falls in
+the edge bin. A measure that cannot be computed is `nan`, and such a gene
+stays out of an archive that uses that axis.
+
+Launch (login node, from the checkout the jobs run, `$MULTIAUX_REPO`). The arms
+can share one LLM server chain; each run needs its own controllers:
+
+```bash
+scripts/multiaux/launch_axes_run.sh baseline axes_baseline_r1 6 3
+# its output prints "servers: <ids>"; start the others after the first of them
+LLMGE_AFTER_SERVER=<first server job id> scripts/multiaux/launch_axes_run.sh vlm  axes_vlm_r1  0 3
+LLMGE_AFTER_SERVER=<first server job id> scripts/multiaux/launch_axes_run.sh text axes_text_r1 0 3
+```
+
+Arguments: arm, run name, LLM-server jobs (8 h, 2 GPUs each, chained),
+controller jobs (ice-cpu, 18 h each, chained; each resumes from the newest
+checkpoint), optional controller time. The controller submits one CPU job per
+LLM edit and one 1-GPU job per gene. Settings are exported variables (see the
+script header); they are written to `<run>/axes_run.env`, and a relaunch of the
+same run name with other settings is refused. `DRY_RUN=1` prints them and
+submits nothing. A run that needs more controller or server jobs is relaunched
+with the same command once its recorded jobs have left the queue.
+
+Where things land, all under `$MULTIAUX_REPO`: `<run>/axes_run.env`,
+`<run>/chain_jobs.txt`; `<run>/island_llama3_Mujoco-XQC/` with
+`checkpoint_gen_<g>.pkl` (they record the grid: a resume with other axes or
+bins is refused), `archive_log.csv` (one row per generation) and
+`gene_log.csv` (one row per evaluated gene); `<run>/global_data/`;
+`sota/XQC/llmge/results/<gene_id>_results.csv` and `models/network_<gene_id>.py`
+for the genes of all runs (ids are unique); each gene's XQC run directory with
+`descriptors.json` and `actor.pkl` under `$XQC_RUNS/llmge/<gene_id>/`.
+
+Monitor:
+
+```bash
+scripts/multiaux/axes_status.sh [RUN_NAME...]
+```
+
+Per run and finished generation: genes evaluated, genes that trained, cells
+filled on the run's own axes, QD score (sum of the cells' best return), best
+return, and the run's jobs still in the queue.
+
+Compare (finished or running runs; numpy only, no captures needed):
+
+```bash
+python src/axis_discovery.py runs \
+    --run baseline=$MULTIAUX_REPO/axes_baseline_r1 --run vlm=$MULTIAUX_REPO/axes_vlm_r1 \
+    --run text=$MULTIAUX_REPO/axes_text_r1 --out $ROOT/axes/runs [--first N]
+```
+
+writes `runs.json` and `runs.md`: per run, cells filled and QD on its own axes
+and on every other arm's axes (all its trained genes re-binned on that pair's
+ranges), and the yardstick on the `panel_` columns for each of those elite
+sets against the top-K-by-return and random-K subsets of the same run's
+genes. The panel is z-scored over the genes of all compared runs together, so
+the numbers of different runs are on one scale. `--first N` uses each run's
+first N trained genes, to compare runs of unequal progress.
+
+Reading it: a run fills its own grid because it selects on it, so its own row
+says little. The comparison is on the axes a run did not optimise, on the
+yardstick, and on best return (an archive that keeps more varied parents is
+only useful if it does not cost return).

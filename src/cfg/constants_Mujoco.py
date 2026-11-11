@@ -312,7 +312,8 @@ MAP-Elites Constants
 USE_MAP_ELITES = True
 #: Bins per behaviour dimension. The paper discretizes the QDWalker behaviour
 #: space into 1024 niches, 32 bins per dimension, over a 2-D descriptor.
-MAP_BINS = 32
+#: LLMGE_MAP_BINS overrides it for one run (run_options.py).
+MAP_BINS = MAP_BINS_OVERRIDE or 32
 #: Behaviour descriptors, as (metric name, min, max). The metric names must
 #: match columns written by sota/MujocoRL/train_rl.py. Edit this list to
 #: re-dimension the archive - get_bin() adapts to however many entries it has.
@@ -324,10 +325,17 @@ MAP_BINS = 32
 #: foot_contact_0 / _1 are ordered by MuJoCo geom id: for Walker2d-v5 that is
 #: foot_geom (right) then foot_left_geom (left); for HalfCheetah, bfoot (back)
 #: then ffoot (front). Both learners (train_rl.py, train_xqc_gene.py) write them.
+#:
+#: LLMGE_MAP_DESCRIPTORS="name:lo:hi,name:lo:hi" (run_options.py) replaces the
+#: list for one run, e.g. with the behaviour measures train_xqc_gene.py logs
+#: for every Walker2d gene (sota/XQC/behavior_axes.py). Values outside
+#: [lo, hi] are clipped into the edge bins.
 MAP_ELITES_DESCRIPTORS = [
     ("foot_contact_0", 0.0, 1.0),
     ("foot_contact_1", 0.0, 1.0),
 ]
+if MAP_DESCRIPTORS_OVERRIDE:
+    MAP_ELITES_DESCRIPTORS = list(MAP_DESCRIPTORS_OVERRIDE)
 #: Results column that ranks occupants competing for the same cell (maximised).
 #:
 #: This is the episode fitness F: the undiscounted return over a rollout of at
@@ -402,6 +410,16 @@ MAP_ELITES_DESCRIPTOR_NOTES = {
     f"foot_contact_{i}": f"fraction of simulation steps the {foot} touches the ground"
     for i, foot in enumerate(ROBOT_PROFILE["foot_names"])
 }
+#: The Walker2d behaviour measures of sota/XQC/behavior_axes.py (the axes of
+#: scripts/multiaux/axes_selected.json), for runs that use them as descriptors.
+MAP_ELITES_DESCRIPTOR_NOTES.update({
+    "stance_knee_crouch": "mean knee bend in radians of the supporting leg in the middle of each "
+                          "single-support phase, higher when the walker stays crouched",
+    "touchdown_foot_placement": "how far in metres a foot lands ahead of the hip when it touches "
+                                "down, negative when it lands behind the hip",
+    "vertical_bounce": "rise and fall of the torso height in metres within one stride",
+    "torso_pitch_oscillation": "peak-to-peak swing of the torso pitch in degrees within one stride",
+})
 #: The allocator (Sec. 3.2, step 1) shows the LLM the archive size and total
 #: fitness and each emitter's success rate (archive insertions / new
 #: offspring) over the last EMITTER_ALLOCATOR_WINDOW generations, and asks how

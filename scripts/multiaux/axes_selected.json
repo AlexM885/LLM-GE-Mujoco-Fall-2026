@@ -1,0 +1,41 @@
+{
+ "note": "Archive axes chosen from the offline axis-discovery rounds (scripts/multiaux/AXES.md). range = 2nd..98th percentile over the 193 valid saved Walker2d genes.",
+ "arms": {
+  "vlm": [
+   {
+    "name": "stance_knee_crouch",
+    "source": "proposals/video.json:d68_stance_knee_crouch",
+    "definition": "[high-1] Mean knee flexion angle of the stance leg around mid-stance (when the stance foot is under the hip), equivalently how far the hip is carried below full leg length during single support; high = stance knee stays well bent and hip rides low, low = stance leg straightens almost fully at mid-stance.",
+    "lo": -0.10432748425217869,
+    "hi": 1.3817753363906777,
+    "code": "def measure(ep):\n    o = ep[\"obs\"]\n    fc = ep[\"foot_contact\"] > 0.5\n    T = len(o)\n    tot = 0.0\n    n = 0\n    for k, kj in ((0, 3), (1, 6)):\n        ss = fc[:, k] & ~fc[:, 1 - k]\n        t = 0\n        while t < T:\n            if ss[t]:\n                s = t\n                while t < T and ss[t]:\n                    t += 1\n                L = t - s\n                a = s + L // 3\n                b = max(a + 1, t - L // 3)\n                tot += float(np.sum(-o[a:b, kj]))\n                n += b - a\n            else:\n                t += 1\n    if n == 0:\n        for k, kj in ((0, 3), (1, 6)):\n            m = fc[:, k]\n            tot += float(np.sum(-o[m, kj]))\n            n += int(np.sum(m))\n    if n == 0:\n        return float(np.mean(-0.5 * (o[:, 3] + o[:, 6])))\n    return float(tot / n)\n"
+   },
+   {
+    "name": "touchdown_foot_placement",
+    "source": "proposals_r2/video.json:e31_touchdown_foot_placement",
+    "definition": "[high-0] Horizontal position of the stance foot relative to the hip at touchdown and early stance (foot x minus hip x, positive = foot ahead of hip). High means the leg reaches forward and lands ahead of the body; low means the foot lands under or behind the hip, so the body is already ahead of its support.",
+    "lo": -0.3346312628128846,
+    "hi": 0.09424246652440459,
+    "code": "def measure(ep):\n    o = np.asarray(ep[\"obs\"], dtype=float)\n    c = np.asarray(ep[\"foot_contact\"]) > 0.5\n    T = len(o)\n    p = o[:, 1]\n    rel = []\n    for k, (h, n, a) in ((0, (2, 3, 4)), (1, (5, 6, 7))):\n        at = p - o[:, h]\n        ash = at - o[:, n]\n        af = ash - o[:, a]\n        rel.append(-0.45 * np.sin(at) - 0.5 * np.sin(ash) + 0.1 * np.cos(af))\n    vals = []\n    for k in range(2):\n        off = 0\n        for t in range(T):\n            if c[t, k]:\n                if off >= 3:\n                    e = t\n                    while e < min(T, t + 6) and c[e, k]:\n                        e += 1\n                    vals.append(float(np.mean(rel[k][t:e])))\n                off = 0\n            else:\n                off += 1\n    if len(vals) > 0:\n        return float(np.mean(vals))\n    allc = np.concatenate([rel[0][c[:, 0]], rel[1][c[:, 1]]])\n    if len(allc) > 0:\n        return float(np.mean(allc))\n    return 0.0\n"
+   }
+  ],
+  "text": [
+   {
+    "name": "vertical_bounce",
+    "source": "proposals/text.json:d56_vertical_bounce_amplitude",
+    "definition": "[mid-2] Peak-to-trough change in torso height over one stride: how much the body rises and falls between ground contact and the top of the flight.",
+    "lo": 0.012089693943659463,
+    "hi": 0.45594145345799014,
+    "code": "def measure(ep):\n\n    fc = ep[\"foot_contact\"] > 0.5\n    best = np.zeros(0, dtype=int)\n    for k in range(2):\n        td = np.nonzero(np.diff(fc[:, k].astype(int)) == 1)[0] + 1\n        kept = []\n        for t in td:\n            if len(kept) == 0 or t - kept[-1] >= 20:\n                kept.append(int(t))\n        if len(kept) > len(best):\n            best = np.array(kept, dtype=int)\n\n    h = ep[\"obs\"][:, 0]\n    amps = []\n    if len(best) >= 2:\n        for i in range(len(best) - 1):\n            seg = h[best[i]:best[i + 1]]\n            amps.append(float(np.max(seg) - np.min(seg)))\n    else:\n        for s in range(0, len(h), 125):\n            seg = h[s:s + 125]\n            if len(seg) >= 10:\n                amps.append(float(np.max(seg) - np.min(seg)))\n    return float(np.mean(amps)) if len(amps) > 0 else 0.0\n"
+   },
+   {
+    "name": "torso_pitch_oscillation",
+    "source": "proposals/text.json:d26_torso_pitch_oscillation",
+    "definition": "[high-1] Peak-to-peak range of torso pitch within a stride (degrees): how much the trunk rocks forward and back once per step, as opposed to holding a fixed angle.",
+    "lo": 12.04205482853394,
+    "hi": 59.04113408368893,
+    "code": "def measure(ep):\n    p = ep[\"pitch\"]\n    c = ep[\"foot_contact\"]\n    on = None\n    for j in range(2):\n        q = np.where(np.diff(c[:, j].astype(float)) > 0)[0] + 1\n        if on is None or len(q) > len(on):\n            on = q\n    segs = [(a, b) for a, b in zip(on[:-1], on[1:]) if b - a >= 2]\n    if len(segs) == 0:\n        segs = [(0, len(c) - 1)]\n    v = [float(np.max(p[a:b + 1]) - np.min(p[a:b + 1])) for a, b in segs]\n    return float(np.degrees(np.mean(v)))\n"
+   }
+  ]
+ }
+}

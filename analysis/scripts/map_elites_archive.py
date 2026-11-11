@@ -96,11 +96,19 @@ def qd_scores(qualities, offset):
 
 
 def summarize(checkpoint_dir, global_dir):
+    global MAP_BINS, MAP_ELITES_DESCRIPTORS
     metrics_by_gene = collect_metrics(global_dir)
+    checkpoints = load_checkpoints(checkpoint_dir, "checkpoint")
+    # A run started with LLMGE_MAP_DESCRIPTORS / LLMGE_MAP_BINS records its grid
+    # in every checkpoint; report on that grid, not on this shell's constants.
+    grid = checkpoints[-1][1].get("MAP_ELITES_GRID") if checkpoints else None
+    if grid:
+        MAP_BINS = int(grid["bins"])
+        MAP_ELITES_DESCRIPTORS = [tuple(d) for d in grid["descriptors"]]
     total_cells = MAP_BINS ** len(MAP_ELITES_DESCRIPTORS)
     rows = []
 
-    for gen, data in load_checkpoints(checkpoint_dir, "checkpoint"):
+    for gen, data in checkpoints:
         archive = data.get("MAP_ELITES_ARCHIVE")
         if not archive:
             continue

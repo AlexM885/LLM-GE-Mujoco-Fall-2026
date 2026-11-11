@@ -1040,6 +1040,27 @@ def _dump_pickle(obj, path):
         pickle.dump(obj, file)
     os.replace(tmp, path)
 
+def archive_grid():
+    """The archive's axes and resolution, as stored in every checkpoint."""
+    return {"descriptors": [[name, float(lo), float(hi)] for name, lo, hi in MAP_ELITES_DESCRIPTORS],
+            "bins": int(MAP_BINS)}
+
+def check_archive_grid(saved):
+    """Why a checkpoint's archive cannot be continued with this run's grid, or None.
+
+    Cell indices only mean something on the grid they were binned with
+    (LLMGE_MAP_DESCRIPTORS / LLMGE_MAP_BINS, or the constants' default). A
+    checkpoint without a record (written before the grid was recorded, or
+    packed by islands_wrapper.py) cannot be checked and is accepted.
+    """
+    if not saved:
+        return None
+    current = archive_grid()
+    if saved == current:
+        return None
+    return (f"the checkpoint's archive was built on {saved['descriptors']} with {saved['bins']} bins, "
+            f"this run is configured for {current['descriptors']} with {current['bins']} bins")
+
 def save_checkpoint(gen, folder_name="checkpoints", global_path=None, checkpoint_data=None,
                     vlm_pending=False):
     """Write checkpoint_gen_<gen>.pkl (and merge GLOBAL_DATA into global_gen_<gen>.pkl).
@@ -1089,6 +1110,8 @@ def save_checkpoint(gen, folder_name="checkpoints", global_path=None, checkpoint
             "MAP_ELITES_CURIOSITY": MAP_ELITES_CURIOSITY,
             "VLM_AUX_REWARD_FILE": VLM_AUX_REWARD_FILE,
             "VLM_STEP_PENDING": vlm_pending,
+            # The grid the archive's cell indices belong to (check_archive_grid).
+            "MAP_ELITES_GRID": archive_grid(),
             "MAP_ELITES_EMITTER_HISTORY": MAP_ELITES_EMITTER_HISTORY,
         }
     filename = os.path.join(folder_name, f'checkpoint_gen_{gen}.pkl')
@@ -1171,7 +1194,10 @@ def get_bin(individual):
     """Map an individual onto a MAP_ELITES_DESCRIPTORS grid cell.
 
     Returns a tuple of bin indices, one per descriptor, or None when the
-    individual has no usable behaviour metrics.
+    individual has no usable behaviour metrics: a descriptor column that is
+    absent or not finite (train_xqc_gene.py writes nan for a behaviour measure
+    it could not compute). Such a gene keeps its fitness but enters no cell.
+    Values outside [lo, hi] are clipped into the edge bins.
     """
     if not MAP_ELITES_DESCRIPTORS:
         return None
@@ -1184,7 +1210,7 @@ def get_bin(individual):
 
     coords = []
     for name, lo, hi in MAP_ELITES_DESCRIPTORS:
-        if name not in metrics:
+        if name not in metrics or not np.isfinite(metrics[name]):
             return None
         span = hi - lo
         if span <= 0:
@@ -1404,6 +1430,15 @@ def parse_allocation(reply, n):
         return counts
     return None
 
+def describe_grid():
+    """The archive grid in words, for the allocator prompt."""
+    size = " x ".join([str(MAP_BINS)] * len(MAP_ELITES_DESCRIPTORS))
+    names = [name for name, _, _ in MAP_ELITES_DESCRIPTORS]
+    if names == ["foot_contact_0", "foot_contact_1"]:
+        return f"{size} MAP-Elites grid over the fraction of time each foot touches the ground"
+    return f"{size} MAP-Elites grid over " + " and ".join(
+        f"{name} ({MAP_ELITES_DESCRIPTOR_NOTES.get(name, name)})" for name in names)
+
 def allocator_prompt(n, gen):
     """Meta-prompt of the LLM allocator (Koh & Wong et al. Fig. 1c, Eq. 8)."""
     window = MAP_ELITES_EMITTER_HISTORY[-EMITTER_ALLOCATOR_WINDOW:]
@@ -1417,7 +1452,7 @@ def allocator_prompt(n, gen):
     emitter_lines = "\n".join(f"  {emitter}: {rates(emitter)}" for emitter in EMITTERS)
     return f"""You are an expert in Quality-Diversity optimization. You have access to an emitter set E = {{{", ".join(EMITTERS)}}}. Your task is to allocate N = {n} offspring among these emitters to maximize archive coverage and fitness. Analyze the search phase from t, evaluate the archive history and the emitter performance histories over a sliding window W = {EMITTER_ALLOCATOR_WINDOW}, where each r in [0, 1] is a success rate, then balance exploration against exploitation.
 
-Each offspring is an LLM edit of a {LEARNER_NAME} learner for Gymnasium {MUJOCO_ENV_ID}. It is trained, scored by mean return, and placed in a {MAP_BINS} x {MAP_BINS} MAP-Elites grid over the fraction of time each foot touches the ground, where it survives only if it fills an empty cell or beats that cell's elite.
+Each offspring is an LLM edit of a {LEARNER_NAME} learner for Gymnasium {MUJOCO_ENV_ID}. It is trained, scored by mean return, and placed in a {describe_grid()}, where it survives only if it fills an empty cell or beats that cell's elite.
 - uniform: varies an elite drawn uniformly from the archive (broad exploration).
 - sparse: varies an elite drawn from cells with few occupied neighbours or recent success (expands the archive's frontier).
 - directional: crosses an elite with a guide elite to push toward the empty cell furthest from the archive (fills gaps).
@@ -1684,6 +1719,53 @@ def update_archive(population):
           f"({coverage:.1f}% coverage), QD-score(raw) {qd_score:.2f}")
     return updated_genes
 
+def write_archive_log(gen, folder_name, evaluated):
+    """Append generation ``gen`` to the run's plain-text progress logs.
+
+    <folder_name>/archive_log.csv, one row per generation: how many genes it
+    evaluated and how many trained, and the archive after it (cells, QD score =
+    sum of the cells' best MAP_ELITES_OBJECTIVE, best), with the grid's axes.
+    <folder_name>/gene_log.csv, one row per evaluated gene: generation, id,
+    whether it trained, its objective and its cell on the run's grid (empty: no
+    result, or a descriptor is missing). Written after the generation's
+    checkpoint, so every row describes checkpointed state. Readable without
+    unpickling anything: scripts/multiaux/axes_status.sh and
+    src/axis_discovery.py runs use them. A failure here is printed, not raised.
+    """
+    if not (USE_MAP_ELITES and folder_name):
+        return
+    try:
+        os.makedirs(folder_name, exist_ok=True)
+        rows = []
+        for ind in evaluated:
+            metrics = get_metrics(ind[0]) or {}
+            quality = metrics.get(MAP_ELITES_OBJECTIVE, float("nan"))
+            valid = bool(np.isfinite(quality) and quality > FAILED_EVAL_SENTINEL
+                         and ind.fitness.valid and tuple(ind.fitness.values) != tuple(INVALID_FITNESS_MAX))
+            cell = get_bin(ind) if valid else None
+            rows.append([gen, ind[0], int(valid), quality if valid else "", " ".join(map(str, cell or ()))])
+        path = os.path.join(folder_name, "gene_log.csv")
+        new = not os.path.exists(path)
+        with open(path, "a") as f:
+            if new:
+                f.write(",".join(["generation", "gene_id", "valid", MAP_ELITES_OBJECTIVE, "cell"]) + "\n")
+            f.writelines(",".join(map(str, row)) + "\n" for row in rows)
+        cell_best = [max(get_quality(ind) for ind in (v if MOME else [v])) for v in MAP_ELITES_ARCHIVE.values()]
+        total_cells = MAP_BINS ** len(MAP_ELITES_DESCRIPTORS)
+        path = os.path.join(folder_name, "archive_log.csv")
+        new = not os.path.exists(path)
+        with open(path, "a") as f:
+            if new:
+                f.write("generation,evaluated,valid,cells,total_cells,qd_score,best,descriptors,bins\n")
+            f.write(",".join(map(str, [
+                gen, len(rows), sum(r[2] for r in rows), len(MAP_ELITES_ARCHIVE), total_cells,
+                sum(cell_best), max(cell_best, default=""),
+                ";".join(f"{name}:{float(lo)!r}:{float(hi)!r}" for name, lo, hi in MAP_ELITES_DESCRIPTORS),
+                MAP_BINS])) + "\n")
+    except Exception as exc:
+        # Progress logging only: never worth losing the run over.
+        print(f"\t‣ archive log not written for generation {gen}: {type(exc).__name__}: {exc}", flush=True)
+
 def record_milestones(gen, folder_name):
     """Snapshot the archive at every MILESTONE_TIMESTEPS steps of the budget.
 
@@ -1864,6 +1946,11 @@ if __name__ == "__main__":
         MAP_ELITES_CURIOSITY = population_data.get("MAP_ELITES_CURIOSITY", {})
         MAP_ELITES_EMITTER_HISTORY = population_data.get("MAP_ELITES_EMITTER_HISTORY", [])
         VLM_AUX_REWARD_FILE = population_data.get("VLM_AUX_REWARD_FILE")
+        grid_problem = check_archive_grid(population_data.get("MAP_ELITES_GRID")) if USE_MAP_ELITES else None
+        if grid_problem:
+            print(f"Cannot resume {args.checkpoints}: {grid_problem}. Set LLMGE_MAP_DESCRIPTORS / "
+                  "LLMGE_MAP_BINS as the run was started, or use a new run name. Exiting script")
+            exit(1)
         # GLOBAL_DATA only holds the last generation's genes, and the history can
         # hold stale invalid entries for older elites. The checkpointed fitness is
         # authoritative: record it so the fitness reset below restores it instead
@@ -1896,6 +1983,7 @@ if __name__ == "__main__":
         # resumes there (start_gen 1) without recreating and retraining the seeds.
         save_checkpoint(0, folder_name=args.checkpoints, global_path=args.global_path,
                         vlm_pending=globals().get("USE_VLM", False))
+        write_archive_log(0, args.checkpoints, population)
         vlm_step_and_checkpoint(0, args.checkpoints, archive_members() if USE_MAP_ELITES else population)
     elif population_data.get("VLM_STEP_PENDING"):
         box_print(f"REPEATING THE VLM STEP OF GENERATION {start_gen - 1}", new_line_end=False)
@@ -2108,6 +2196,7 @@ if __name__ == "__main__":
         hof.update(population)
         save_checkpoint(gen, folder_name=args.checkpoints, global_path=args.global_path,
                         vlm_pending=globals().get("USE_VLM", False))
+        write_archive_log(gen, args.checkpoints, offspring)
         record_milestones(gen, args.checkpoints)
         # After the checkpoint, so a resume repeats the VLM step if it did not
         # finish, and rewriting it, so a resume trains gen+1 on this step's file.

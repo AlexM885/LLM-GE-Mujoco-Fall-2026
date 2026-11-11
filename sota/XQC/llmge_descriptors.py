@@ -18,7 +18,19 @@ Aux components: when LLMGE_AUX_LIBRARY names a component library (multi_aux.py),
 every component is also evaluated on these unshaped rollouts and reported as
 aux_<name> (mean value per step) and aux_component_per_seed; the rollouts and the
 returns themselves are unchanged.
+Behaviour measures (Walker2d only, behavior_axes.py): every episode of every seed
+is also recorded step by step as an ``ep`` dict with the keys and semantics of
+capture_xqc_rollout.py's states (obs = the observation returned by the step,
+the action taken, x position / velocity, torso height and pitch from the rootz /
+rooty qpos slots, foot contact in the same foot order), and the four archive
+axes of scripts/multiaux/axes_selected.json plus the 12 held-out panel measures
+(panel_<name>) are computed on it. Each is reported as its mean over all seeds
+and episodes, like foot_contact_<i>, skipping episodes where it is not finite
+(counted in behavior_measure_failures); a measure finite on no episode is null
+here and nan in the results CSV, and the gene then stays out of any archive
+that uses it as an axis. A failure never fails the gene.
 """
+import collections
 import os
 
 
@@ -89,6 +101,14 @@ def rollout_descriptors(agent, env_name, num_seeds, num_episodes=10, seed=0, act
     components = _aux_components()
     comp_sum = np.zeros((num_seeds, len(components)))
     comp_n = np.zeros((num_seeds, len(components)))
+    import behavior_axes
+    record = behavior_axes.supported(env_name)
+    measured = []   # one {measure: value} per (seed, episode)
+    if record:
+        from capture_xqc_rollout import torso_qpos_indices
+        z_idx, pitch_idx = torso_qpos_indices(envs[0], env_name)
+        # Seconds per policy step, as the captures record it (they use action_repeat 1).
+        dt = float(envs[0].unwrapped.dt) * action_repeat
 
     for ep in range(num_episodes):
         obs, start_x = [], []
@@ -98,6 +118,7 @@ def rollout_descriptors(agent, env_name, num_seeds, num_episodes=10, seed=0, act
             start_x.append(_x_position(env, info))
         obs = np.stack(obs).astype(np.float32)
         end_x = list(start_x)
+        rows = [collections.defaultdict(list) for _ in range(num_seeds)]
         done = np.zeros(num_seeds, dtype=bool)
         steps = np.zeros(num_seeds)
         ep_ctrl = np.zeros(num_seeds)
@@ -115,7 +136,27 @@ def rollout_descriptors(agent, env_name, num_seeds, num_episodes=10, seed=0, act
                     ep_ctrl[s] += float(-info["reward_ctrl"])
                     ret_ctrl[s, ep] += float(info["reward_ctrl"])
                 ret_forward[s, ep] += _forward_reward(info)
-                contact[s, ep] += feet_in_contact(env, foot_ids)
+                touching = feet_in_contact(env, foot_ids)
+                contact[s, ep] += touching
+                if record:
+                    # Same fields, sources and fallbacks as capture_xqc_rollout.rollout_single_seed.
+                    row, qpos = rows[s], env.unwrapped.data.qpos
+                    x_vel = info.get("x_velocity")
+                    prev_x = row["x_position"][-1] if row["x_position"] else start_x[s]
+                    survive = info.get("reward_survive", info.get("reward_healthy"))
+                    row["obs"].append(np.asarray(o, dtype=np.float32))
+                    row["action"].append(np.asarray(actions[s], dtype=np.float32))
+                    row["step"].append(int(steps[s]))
+                    row["x_position"].append(end_x[s])
+                    row["x_velocity"].append(float(x_vel) if x_vel is not None else (end_x[s] - prev_x) / dt)
+                    row["reward"].append(float(r))
+                    row["reward_forward"].append(_forward_reward(info))
+                    row["reward_ctrl"].append(float(info.get("reward_ctrl", 0.0)))
+                    row["reward_survive"].append(float(survive) if survive is not None else 0.0)
+                    row["torso_z"].append(float(qpos[z_idx]))
+                    row["pitch"].append(float(qpos[pitch_idx]))
+                    row["terminated"].append(int(bool(term)))
+                    row["foot_contact"].append(touching)
                 if components:
                     from xqc.envs.multi_aux import component_values_over
                     vals = component_values_over(components, o, actions[s], info)
@@ -126,6 +167,8 @@ def rollout_descriptors(agent, env_name, num_seeds, num_episodes=10, seed=0, act
         distances[:, ep] = np.array(end_x) - np.array(start_x)
         ctrl_costs[:, ep] = ep_ctrl / np.maximum(steps, 1)
         contact[:, ep] /= np.maximum(steps, 1)[:, None]
+        if record:
+            measured += [behavior_axes.measure_rows(row, dt) for row in rows]
 
     for env in envs:
         env.close()
@@ -135,8 +178,18 @@ def rollout_descriptors(agent, env_name, num_seeds, num_episodes=10, seed=0, act
         aux["aux_component_names"] = [c.name for c in components]
         aux["aux_component_per_seed"] = {c.name: per_seed[:, k].tolist() for k, c in enumerate(components)}
         aux.update({f"aux_{c.name}": float(per_seed[:, k].mean()) for k, c in enumerate(components)})
+    behavior = {}
+    if record:
+        means, failures = behavior_axes.aggregate(measured)
+        if failures:
+            print(f"[descriptors] behaviour measures not finite on some of {len(measured)} episodes "
+                  f"(skipped in the mean; nan = no finite episode): {failures}", flush=True)
+        behavior["behavior_measure_names"] = list(means)
+        behavior["behavior_measure_failures"] = failures
+        behavior.update({name: behavior_axes.json_number(value) for name, value in means.items()})
     return {
         **aux,
+        **behavior,
         "returns": returns.tolist(),
         "distances": distances.tolist(),
         "control_costs": ctrl_costs.tolist(),

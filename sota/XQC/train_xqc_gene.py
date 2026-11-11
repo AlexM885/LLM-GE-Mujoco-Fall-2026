@@ -15,6 +15,13 @@ launch it with EVAL_RUNLINE:
    MAP-Elites read:  mean_reward,std_reward,train_time,param_count,mean_distance,
    mean_control_cost  (+ timesteps,num_seeds, then mean_return_forward,mean_return_ctrl,
    foot_contact_0,foot_contact_1 from llmge_descriptors.py; all numeric).
+   On Walker2d a trained gene's row continues with the behaviour measures of
+   behavior_axes.py (the four archive axes of scripts/multiaux/axes_selected.json,
+   then panel_<name> for the 12 held-out panel measures), whatever axes the run's
+   archive uses. A measure with no finite episode is written as nan: still a
+   float for run_improved.py, which then keeps the gene out of an archive that
+   uses that column as an axis. Read columns by name: failed genes have only the
+   first 12, and aux_<name> columns follow the measures.
    mean_reward = mean over seeds of each seed's 10-episode deterministic return;
    std_reward = std of those per-seed means; param_count = actor parameters.
    Any failure writes the -999999 sentinel row instead, like train_rl.py.
@@ -247,9 +254,15 @@ def main():
                  foot_geom_names=desc["foot_geom_names"],
                  foot_contact=[desc["foot_contact_0"], desc["foot_contact_1"]],
                  actor=os.path.join(run_dir, "actor.pkl"))
-    extra = {f"aux_{n}": desc[f"aux_{n}"] for n in desc.get("aux_component_names", [])}
-    if extra:
-        stats["aux_component_means"] = extra
+    # Behaviour measures first, then aux components; None (no finite episode) -> nan.
+    behavior = {n: desc.get(n) for n in desc.get("behavior_measure_names", [])}
+    if behavior:
+        stats["behavior_measures"] = behavior
+        stats["behavior_measure_failures"] = desc.get("behavior_measure_failures", {})
+    aux = {f"aux_{n}": desc[f"aux_{n}"] for n in desc.get("aux_component_names", [])}
+    if aux:
+        stats["aux_component_means"] = aux
+    extra = {**{n: float("nan") if v is None else v for n, v in behavior.items()}, **aux}
     audit_path = os.path.join(run_dir, "aux_audit.json")
     if os.path.exists(audit_path):
         stats["aux_audit"] = audit_path

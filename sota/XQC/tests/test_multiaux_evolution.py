@@ -703,13 +703,15 @@ def checkpoint_functions():
     import pickle
     path = os.path.join(REPO, "run_improved.py")
     tree = ast.parse(open(path).read())
-    names = {"_dump_pickle", "save_checkpoint", "extract_generation", "load_checkpoint"}
+    names = {"_dump_pickle", "save_checkpoint", "extract_generation", "load_checkpoint", "archive_grid"}
     nodes = [n for n in tree.body
              if (isinstance(n, ast.FunctionDef) and n.name in names)
              or (isinstance(n, ast.Assign) and any(getattr(t, "id", None) == "GEN_PATTERNS"
                                                    for t in n.targets))]
     ns = {"os": os, "pickle": pickle, "re": re, "population": ["g0"], "hof": [],
           "MAP_ELITES_ARCHIVE": {}, "MAP_ELITES_CURIOSITY": {}, "MAP_ELITES_EMITTER_HISTORY": [],
+          "MAP_ELITES_DESCRIPTORS": [("foot_contact_0", 0.0, 1.0), ("foot_contact_1", 0.0, 1.0)],
+          "MAP_BINS": 32,
           "VLM_AUX_REWARD_FILE": None, "GLOBAL_DATA": {"g0": {"fitness": (1.0,)}},
           "GLOBAL_DATA_HIST": {}, "GLOBAL_DATA_ANCESTRY": {}}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), path, "exec"), ns)

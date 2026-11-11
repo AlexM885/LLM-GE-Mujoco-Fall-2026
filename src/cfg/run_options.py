@@ -20,6 +20,8 @@ to the LLM and evaluation jobs, so every process of a run agrees.
     AUX_WEIGHT_SIGMA       LLMGE_AUX_WEIGHT_SIGMA      weight mutation step (default 0.5; 0 freezes)
     TOTAL_TIMESTEPS        MUJOCO_TOTAL_TIMESTEPS      step budget of the whole run
     MILESTONE_TIMESTEPS    LLMGE_MILESTONE_TIMESTEPS   results snapshot every this many steps
+    MAP_DESCRIPTORS_OVERRIDE  LLMGE_MAP_DESCRIPTORS    "name:lo:hi,name:lo:hi" archive axes (unset: constants_Mujoco.py's)
+    MAP_BINS_OVERRIDE      LLMGE_MAP_BINS              bins per archive axis (unset: constants_Mujoco.py's)
 
 On/off variables accept 1/0, true/false, yes/no, on/off.
 
@@ -31,6 +33,9 @@ Combinations that cannot work together (see check_run_options):
   grid, so neither works with it.
 * USE_LLM_EMITTERS assumes one elite per cell; PARETO_FRONT_PER_CELL keeps up
   to MOME_FRONT_SIZE genes per cell. Pick one.
+* LLMGE_MAP_DESCRIPTORS / LLMGE_MAP_BINS re-dimension run_improved.py's fixed
+  grid. run_mesb.py keeps its own foot-contact archive, so they are refused
+  with SLIDING_BOUNDARIES rather than silently ignored.
 * MULTI_AUX evolves per-gene weights over a fixed component library in the
   XQC training env, so it needs SEED "xqc". It replaces the per-generation
   VLM snippet (USE_VLM), and run_mesb.py's operators would show the weights
@@ -42,6 +47,7 @@ Deliberately free of heavy imports: run_mesb.py and the LLM jobs load it too.
 import json
 import math
 import os
+import re
 import shlex
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -166,6 +172,48 @@ GENE_TIMESTEPS = {"td3": int(os.getenv("MUJOCO_EVAL_TIMESTEPS", "500000")),
                   "xqc": int(os.getenv("XQC_EVAL_TIMESTEPS", "100000"))}
 GENE_TRAIN_SEEDS = {"td3": 1, "xqc": int(os.getenv("XQC_EVAL_SEEDS", "3"))}
 
+
+
+def _map_descriptors(name):
+    """[(metric, lo, hi), ...] from "metric:lo:hi,metric:lo:hi", or None when unset."""
+    value = os.getenv(name, "").strip()
+    if not value:
+        return None
+    descriptors = []
+    for part in value.split(","):
+        fields = [f.strip() for f in part.split(":")]
+        try:
+            metric, lo, hi = fields[0], float(fields[1]), float(fields[2])
+            ok = len(fields) == 3 and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", metric) \
+                and math.isfinite(lo) and math.isfinite(hi) and lo < hi
+        except (IndexError, ValueError):
+            ok = False
+        if not ok:
+            raise ValueError(f"{name}={value!r}: expected name:lo:hi[,name:lo:hi...] with a results "
+                             f"column name and finite lo < hi, got {part!r}")
+        descriptors.append((metric, lo, hi))
+    if len({d[0] for d in descriptors}) != len(descriptors):
+        raise ValueError(f"{name}={value!r}: the same descriptor twice")
+    return descriptors
+
+
+def _map_bins(name):
+    value = os.getenv(name, "").strip()
+    if not value:
+        return None
+    if not value.isdigit() or int(value) < 1:
+        raise ValueError(f"{name}={value!r}: expected a whole number of bins >= 1")
+    return int(value)
+
+
+#: Archive axes of run_improved.py's MAP-Elites grid, when a run chooses its
+#: own: results columns (written by the gene's trainer) with the range the
+#: MAP_BINS equal-width bins cover; values outside it fall in the edge bins
+#: (get_bin). None = the default of constants_Mujoco.py (foot contact, 32 bins).
+#: Used by the archive-axis runs (scripts/multiaux/launch_axes_run.sh).
+MAP_DESCRIPTORS_OVERRIDE = _map_descriptors("LLMGE_MAP_DESCRIPTORS")
+MAP_BINS_OVERRIDE = _map_bins("LLMGE_MAP_BINS")
+
 #: Everything that differs between robots.
 ROBOT_PROFILES = {
     "walker2d": {
@@ -216,6 +264,10 @@ def check_run_options():
             raise ValueError(f"LLMGE_AUX_REWARD_LAM={VLM_AUX_LAM!r}: expected a number in "
                              f"[0, {VLM_MAX_LAM:g}] (the trainers cap lam there), or unset to "
                              "use the lam the VLM writes")
+    if SLIDING_BOUNDARIES and (MAP_DESCRIPTORS_OVERRIDE or MAP_BINS_OVERRIDE):
+        raise ValueError("LLMGE_MAP_DESCRIPTORS / LLMGE_MAP_BINS set the fixed grid of run_improved.py; "
+                         "sliding boundaries (run_mesb.py) have their own archive: unset them or "
+                         "set LLMGE_SLIDING_BOUNDARIES=0")
     if MULTI_AUX:
         _check_multi_aux()
     if MILESTONE_TIMESTEPS <= 0:
@@ -267,11 +319,15 @@ def describe_run_options():
     else:
         multi_aux = "off"
     vlm_lam = f"lam {VLM_AUX_LAM}" if VLM_AUX_LAM else "the VLM's lam"
+    archive = ""
+    if MAP_DESCRIPTORS_OVERRIDE or MAP_BINS_OVERRIDE:
+        axes = " x ".join(f"{n}[{lo:g},{hi:g}]" for n, lo, hi in MAP_DESCRIPTORS_OVERRIDE or []) or "default axes"
+        archive = f"archive={axes}, {MAP_BINS_OVERRIDE or 'default'} bins "
     return (f"robot={ROBOT} seed={SEED} llm_emitters={'on' if USE_LLM_EMITTERS else 'off'} "
             f"sliding_boundaries={'on' if SLIDING_BOUNDARIES else 'off'} "
             f"pareto_front_per_cell={'on' if PARETO_FRONT_PER_CELL else 'off'} "
             f"vlm={'on (' + VLM_MODEL_ID + ', every generation, ' + vlm_lam + ')' if USE_VLM else 'off'} "
-            f"multi_aux={multi_aux} "
+            f"multi_aux={multi_aux} {archive}"
             f"budget={TOTAL_TIMESTEPS:,} steps (snapshot every {MILESTONE_TIMESTEPS:,})")
 
 
