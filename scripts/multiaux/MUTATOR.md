@@ -45,7 +45,7 @@ model vs incumbent". The parent's feedback comes from one 500k-step seed (G1:
 seed 10 of the control), not from the 10-seed evaluation runs. 8 children per
 arm detects only large differences.
 
-## Result (2026-11-12, 31 of 32 children; code_G2_d1 still training)
+## Result (2026-11-12, all 32 children)
 
 Analysed with `scripts/multiaux/mutator_analyze.py`. 20 distinct children among
 the 32 (identical edits are trained once and counted for each arm that wrote them).
@@ -56,14 +56,14 @@ G3 5137 (sd 1712), G4 5609 (sd 320). G2 and G3 were picked from one saved seed
 
 | arm | children | mean effect on final return | above parent | G1 | G2 | G3 | G4 |
 |---|---|---|---|---|---|---|---|
-| code | 7 | -5 | 3/7 | -349 | +558 | -36 | +88 |
+| code | 8 | -120 | 3/8 | -349 | -183 | -36 | +88 |
 | curve | 8 | +507 | 4/8 | -509 | +2240 | +591 | -292 |
 | tele | 8 | +319 | 4/8 | -509 | +1636 | +591 | -442 |
 | clip | 8 | +356 | 4/8 | -469 | +1690 | +591 | -388 |
 
-Contrasts on the mean effect (permutation within parent): clip - code +361
+Contrasts on the mean effect (permutation within parent): clip - code +476
 (p 0.19), clip - curve -151 (p 0.17), clip - tele +37 (p 0.55), curve - code
-+513 (p 0.13). Same picture on AUC (clip - tele +14, p 0.89).
++627 (p 0.14). Same picture on AUC (clip - tele +14, p 0.89).
 
 - **Decision rule:** the clip arm's children beat their parents on average and
   are not below the code arm, so the rule's first clause is met; the vision
@@ -81,6 +81,5 @@ Contrasts on the mean effect (permutation within parent): clip - code +361
 - **Limits:** 4 parents, one of which carries the effect; no contrast reaches
   p < 0.1; the incumbent llama3.3 mutator is not an arm.
 
-code_G2_d1 (c_G2_0dcc26d9: 1280-wide nets, batch 512, 3 updates per step) trains at
-about 15-25k steps per hour and will run out of resubmits near 230k steps; the
-table is reported without it.
+code_G2_d1 (c_G2_0dcc26d9: 1280-wide nets, batch 512, 3 updates per step) needed
+five 5-hour jobs and ended at 2715 (-923 vs its parent).
