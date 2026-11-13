@@ -48,7 +48,9 @@ def main():
             for row in csv.DictReader(f):
                 returns[int(row["env_step"])] = float(row["return"])
                 seeds.add(row["seed"])
-        if len(seeds) != 1 or max(returns) != 500000 or cfg.get("env") != "Walker2d-v5":
+        env = cfg.get("env")
+        env = env.get("name") if isinstance(env, dict) else env
+        if len(seeds) != 1 or max(returns) != 500000 or env != "Walker2d-v5":
             continue
         agent = cfg["agent"]
         pool[gene] = {"architecture": {k: agent[k] for k in ARCH}, "xqc": {**{k: agent[k] for k in XQC},
