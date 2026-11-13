@@ -54,8 +54,11 @@ def log(*parts):
 class Cluster:
     def __init__(self, host, spool, work):
         self.host, self.spool = host, spool.rstrip("/")
+        # One shared connection. A Unix socket path is at most ~100 bytes, so it
+        # lives in the runtime directory, not under the work directory.
+        sockets = os.environ.get("XDG_RUNTIME_DIR") or os.path.expanduser("~/.ssh")
         self.opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30",
-                     "-o", "ControlMaster=auto", "-o", f"ControlPath={work}/cm-%C", "-o", "ControlPersist=600"]
+                     "-o", "ControlMaster=auto", "-o", f"ControlPath={sockets}/llmsc-%C", "-o", "ControlPersist=600"]
 
     def ssh(self, command, stdin=None, timeout=120, tries=4, binary=False):
         """Run ``command`` on the cluster; returns stdout (str, or bytes with binary)."""
