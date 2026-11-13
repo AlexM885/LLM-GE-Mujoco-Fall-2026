@@ -40,3 +40,41 @@ AUC and final return, at the weight level the fit prefers; none if no term is
 positive). Each pick and an unshaped control train on 20 fresh seeds (30..49),
 all seeds with the same weights. Pass = paired difference vs control > 0 with
 the 95% CI excluding 0, on AUC or final return, without losing the other.
+
+## Screen result (2026-11-13)
+
+160 shaped runs (80 per mode) against the 20 unshaped controls of
+`stage2b/control`, analysed with `auxopt_analyze.py`. `on` = effect of switching
+the term on at the mode's geometric-mean weight (PBRS 19, bonus 0.55), `slope` =
+change per e-fold more weight; t in brackets.
+
+Shaped minus control, mean over all runs (se): PBRS AUC -397 (94), final -332
+(203), 29/80 beat their control seed on AUC. Bonus AUC -154 (76), final -213
+(146), 30/80. A random draw from this library hurts in both modes.
+
+| term | PBRS AUC on / slope | PBRS final on / slope | bonus AUC on / slope | bonus final on / slope |
+|---|---|---|---|---|
+| upright | -229 (-1.8) / -171 (-1.8) | -327 (-1.1) / -282 (-1.3) | -123 (-0.9) / -61 (-0.5) | -54 (-0.2) / -57 (-0.2) |
+| height_margin | +46 (0.4) / +105 (1.0) | -168 (-0.6) / +293 (1.2) | -214 (-1.6) / -242 (-2.0) | -238 (-0.8) / -70 (-0.3) |
+| forward_speed | +2 (0.0) / -35 (-0.3) | -250 (-0.8) / -312 (-1.0) | +17 (0.1) / +206 (2.1) | -159 (-0.6) / +179 (0.9) |
+| leg_alternation | -871 (-4.6) / -607 (-3.1) | -1137 (-2.5) / -634 (-1.4) | -48 (-0.2) / -100 (-0.6) | +219 (0.5) / -112 (-0.3) |
+| steady_pitch | -190 (-1.4) / -119 (-0.9) | -198 (-0.6) / -93 (-0.3) | -31 (-0.2) / -74 (-0.6) | +231 (0.7) / -20 (-0.1) |
+| speed_high | +258 (1.7) / -7 (-0.1) | +712 (2.0) / +207 (0.8) | -1 (0.0) / +125 (1.0) | -175 (-0.6) / -72 (-0.3) |
+| stride_open | -224 (-1.6) / +118 (1.0) | -285 (-0.8) / -48 (-0.2) | +64 (0.5) / -55 (-0.7) | -57 (-0.2) / -337 (-2.0) |
+
+- `leg_alternation` under PBRS is the one clear effect in the screen, and it is
+  harmful, more so with more weight (same sign as the regression on old runs).
+- `speed_high` under PBRS is the only term positive on both AUC and final return.
+- No bonus term is positive on both outcomes at the centre weight. None of the
+  28 on-effects would survive a multiplicity correction except leg_alternation.
+
+### Confirmation picks (stage `auxconf`, outer seeds 30 and 40)
+
+| arm | mode | weights | status |
+|---|---|---|---|
+| control | none | - | the comparison |
+| pbrs_speedhigh50 | pbrs | speed_high = 50 | the pick by the rule above; 50 is about one e-fold over the centre, where the final-return slope points and the AUC slope is flat |
+| bonus_fwd3 | bonus | forward_speed = 3 | exploratory. By the strict rule the bonus pick is "none". forward_speed is the only bonus term whose slope is positive on both outcomes, so at the top of the range the fit predicts AUC about +370 and final about +150; this is an extrapolation to the edge of the tested range |
+
+Pass criterion unchanged: paired difference vs control over the 20 seeds > 0
+with the 95% CI excluding 0 on AUC or final return, without losing the other.
