@@ -4,7 +4,8 @@
 # operator (src/llm_mutation.py, gene scope, through the LLM spool), then submit
 # one training job per distinct child (gene_eval.sbatch, the loop's budget).
 #
-#   RUN=vl_gen0 [DRAW_FROM=0] [DRAW_TO=1] sbatch --export=ALL scripts/multiaux/onestep.sbatch
+#   RUN=vl_gen0 [DRAW_FROM=0] [DRAW_TO=1] [TEST_NAME=onestep] [CHILD_PREFIX=os] \
+#       sbatch --export=ALL scripts/multiaux/onestep.sbatch
 #
 # Draw d of parent i (parents sorted by id) uses stock template ((i + 2 d) mod 4) + 1
 # and focus number (i + 3 d) mod 7 (MUTATION_FOCI of src/llm_mutation.py) in both arms. Child ids: os<T|V><i, 2 digits>d<d>. Everything goes to
@@ -25,7 +26,9 @@ MULTIAUX_REPO="${MULTIAUX_REPO:-$MULTIAUX_ROOT/repo}"
 cd "$MULTIAUX_REPO" || exit 1
 : "${RUN:?RUN (the generation-0 run) is required}"
 DRAW_FROM="${DRAW_FROM:-0}"; DRAW_TO="${DRAW_TO:-1}"
-TEST="$MULTIAUX_ROOT/vlmloop/onestep"
+# TEST_NAME / CHILD_PREFIX: a second test (another RUN) needs its own directory and child ids.
+TEST="$MULTIAUX_ROOT/vlmloop/${TEST_NAME:-onestep}"
+PREFIX="${CHILD_PREFIX:-os}"
 MODELS=sota/XQC/llmge/models
 mkdir -p "$TEST/logs" "$TEST/templates" run_job_outputs/evaluation
 command -v module >/dev/null 2>&1 && module load uv 2>/dev/null
@@ -47,7 +50,7 @@ touch "$TEST/children.tsv"
 mutate() {  # arm parent index draw
     local arm="$1" parent="$2" i="$3" d="$4" letter child tno tfile evidence
     if [ "$arm" = vlm ]; then letter=V; evidence=vlm; else letter=T; evidence=none; fi
-    child=$(printf 'os%s%02dd%d' "$letter" "$i" "$d")
+    child=$(printf '%s%s%02dd%d' "$PREFIX" "$letter" "$i" "$d")
     grep -q "$(printf '\t')$child$(printf '\t')" "$TEST/children.tsv" && return 0
     tno=$(( (i + 2 * d) % 4 + 1 ))
     local foci=(network_size network_structure learning_rates update_rules exploration replay regularisation)
