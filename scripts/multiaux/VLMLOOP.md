@@ -1,0 +1,107 @@
+# VLM in the loop: a mutation operator that sees how the parent trained and moves
+
+Goal: a multi-generation LLM-GE run on Walker2d (XQC genes) with a vision-language
+model inside the loop that ends ahead of a matched run without it (same
+starting population, same evaluation budget). It does not have to show that
+pictures beat a telemetry table of the same rollout, and one pair of runs is
+not a significance test. This file was written before any output of the test
+or the runs below existed.
+
+## Hypothesis
+
+LLM-GE's mutation is blind. The model that rewrites a gene sees the gene's
+settings and nothing about what those settings did: not whether the parent
+learned, stalled, collapsed or fell. So its edits follow its priors (more
+updates per step, wider critic, larger batch) whatever the parent's problem is.
+
+A model that is shown the parent's learning curves and frames of its trained
+policy can tell a parent that fails from one that works and aim the edit at the
+failure. Per mutation that should give a better child on average, most of all
+for weak parents; over generations better children should give a better archive.
+
+Evidence so far (mutator pilot, `MUTATOR.md`, re-read at the loop's budget of
+100,000 steps, 10 seeds per child): children written with the parent's curve
+and clip in view scored +332 against their parents on average (5 of 8 above),
+children written from the settings alone -499 (3 of 8). The gap comes mostly
+from the weak parent (G2: +1,414 against -1,071) and from blind edits that
+slowed a good parent (G4: -286 against -1,238). Limits: 4 hand-picked parents,
+8 children per arm, the 100k reading is post hoc (at 50k the order is reversed:
+-311 against -133), and the pilot's evidence came from one 300k-step seed.
+
+## The operator and its two arms
+
+The loop is the team's `run_improved.py` (MAP-Elites archive on foot contact,
+10 x 10 cells, uniform parent selection, LLM crossover p 0.35, LLM mutation p
+0.8, seed gene `sota/XQC/llmge/network.py`), with three settings that are the
+same in both arms:
+
+- **LLM = Claude Opus 5.5 through a request spool** (`LLMGE_LLM_SPOOL`,
+  `src/llm_utils.py: submit_spool`, answered by `scripts/multiaux/llm_sidecar.py`
+  with `claude -p`, effort high, no tools, one fixed system prompt). The open
+  VLMs that fit on PACE fail the perception probe (`RESULTS.md`), and an LLM
+  server job would take half of the account's GPU run-minute cap.
+- **Gene-scope mutation** (`LLMGE_MUTATION_SCOPE=gene`): the stock prompt
+  templates, but the model sees both chunks of the gene and may rewrite one or
+  both (`templates/Mujoco/XQC_ConstantRules_gene.txt`, which also states the
+  training budget and the time limit). The stock operator shows one random chunk.
+- **Every gene job films its best and worst seed** (`LLMGE_GENE_CAPTURE=1`), so
+  jobs cost the same in both arms. 10 seeds x 100,000 steps per gene, 10
+  evaluation episodes per seed; fitness = mean final return over the seeds.
+
+| arm | `LLMGE_MUTATION_EVIDENCE` | what the mutation prompt adds |
+|---|---|---|
+| text | none | nothing |
+| vlm | vlm | image 1: plot of the parent's evaluation return during training, one line per seed, their mean, and the default configuration's mean as a dashed reference; images 2-17 and 18-33: 16 frames (steps 400-520, 64 ms apart, legs recoloured; the last 16 before a fall if the episode ends earlier) of one episode of the parent's best and of its worst seed; one paragraph saying what each image is, the parent's score, and each filmed episode's length (`src/mutation_evidence.py`) |
+
+Crossover is text-only in both arms. A parent without evidence (the untrained
+seed gene, a failed capture) is mutated text-only in the vlm arm too. So the
+arms differ in one thing: whether a mutation sees evidence about its parent.
+What the evidence adds is a mix of pictures (frames, plot) and the numbers
+written into the paragraph; this design does not separate them.
+
+## Step 1: one-step test (the check before the long run)
+
+Parents: every valid gene of generation 0 of the run `vl_gen0` (10 genes
+created from the seed gene by the text operator, trained at the loop's budget).
+For each parent, 2 draws; draw d of parent i (parents sorted by id, i from 0)
+uses stock template `((i + 2 d) mod 4) + 1` in both arms. Each (parent, draw) is
+mutated once per arm with exactly the loop's operator code
+(`src/llm_mutation.py`), giving up to 20 pairs of children. Every child trains
+like a gene of the loop (`gene_eval.sbatch`: 10 seeds, 100,000 steps).
+
+Outcome: D = mean over pairs of (fitness of the vlm child - fitness of the text
+child). A pair whose two children are the same gene counts as 0. A child that
+is not written or does not train is scored as its parent (the loop would keep
+the parent); such cases are reported per arm.
+Test: exact sign-flip permutation over the pairs, one-sided.
+
+Decision, fixed now:
+- **Go** (launch the full runs): D >= +250 and one-sided p <= 0.10.
+- **Extend once** (2 more draws per parent, same rule on all pairs): D > 0 but
+  the rule is not met.
+- **Stop** (this idea is not run; next idea): D <= 0, or the rule is still not
+  met after the extension.
+
+Also reported: mean child - parent per arm, share of children above their
+parent, and the per-parent breakdown.
+
+## Step 2: the matched runs
+
+Both arms start from the generation-0 checkpoint of `vl_gen0`
+(`FROM_RUN=vl_gen0`), then run 8 more generations of 10 offspring each.
+
+    LLMGE_NUM_GENERATIONS=1 scripts/multiaux/launch_vlmloop.sh text vl_gen0 1
+    FROM_RUN=vl_gen0 scripts/multiaux/launch_vlmloop.sh text vl_text_r1 2
+    FROM_RUN=vl_gen0 scripts/multiaux/launch_vlmloop.sh vlm  vl_vlm_r1  2
+
+Read-out, fixed now:
+1. Offspring quality: mean fitness of all offspring that trained, generations
+   1-8, per arm (and per generation).
+2. Final archive on the loop's own numbers: best elite, mean of the top 5
+   elites, QD score, filled cells.
+3. Final archive on fresh seeds: each arm's top 5 elites retrained on 10 new
+   seeds (100-109); mean per arm. The loop's own numbers favour whichever
+   gene had a lucky evaluation, in both arms; this removes that.
+
+"Ends ahead" = the vlm arm is higher on 3 and on 1. One pair of runs: a lead is
+reported with its size and the seed-to-seed spread, not as a significance claim.

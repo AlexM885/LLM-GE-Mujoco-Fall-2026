@@ -190,6 +190,10 @@ if SEED == "xqc":
     DEFAULT_PROMPT_GROUP = "Mujoco/XQC"
     PROMPTS = f"templates/{DEFAULT_PROMPT_GROUP}/*.txt"
     CONSTANT_RULES_PATH = "templates/Mujoco/XQC_ConstantRules.txt"
+    if MUTATION_SCOPE == "gene":
+        #: Gene-scope mutation shows both chunks and has its own rules (and the
+        #: <EVIDENCE> slot llm_mutation.py fills or empties).
+        CONSTANT_RULES_PATH = "templates/Mujoco/XQC_ConstantRules_gene.txt"
     #: Per-individual budget: steps x seeds (seeds train batched in one process).
     #: Set in run_options.py (GENE_TIMESTEPS / GENE_TRAIN_SEEDS), so the
     #: budget charges exactly what the genes train.

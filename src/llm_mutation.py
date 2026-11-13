@@ -19,7 +19,12 @@ from utils.print_utils import box_print
 from llm_utils import (chunk_interface_problem, split_file, submit_mixtral, submit_mixtral_hf,
                        llm_code_qc, str2bool, generate_augmented_code, 
                        extract_note, clean_code_from_llm, retrieve_base_code)
+import llm_utils
 import aux_weights
+import mutation_evidence
+
+#: The two chunks of an XQC gene, by the function each defines (gene-scope mutation).
+GENE_FUNCTIONS = ("get_architecture_kwargs", "get_xqc_kwargs")
 
 def validate_generated_chunk(code_from_llm):
     """Reject common invalid patterns as defined by config"""
@@ -56,12 +61,113 @@ def mutate_reward_weights(parts, augment_idx, output_filename):
     write_child(output_filename, child)
 
 
+def _function_sources(code):
+    """{name: source} of the top-level functions of ``code``; {} if it does not parse."""
+    import ast
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return {}
+    lines = code.splitlines()
+    return {node.name: "\n".join(lines[node.lineno - 1:node.end_lineno])
+            for node in tree.body if isinstance(node, ast.FunctionDef)}
+
+
+def _same_code(a, b):
+    import ast
+    try:
+        return ast.dump(ast.parse(a)) == ast.dump(ast.parse(b))
+    except SyntaxError:
+        return False
+
+
+def fill_gene_prompt(template_txt, parts, chunk_of, evidence):
+    """The gene-scope prompt: both chunks in the template's code slot, then the
+    rules with their <EVIDENCE> slot filled (or emptied) and the training budget."""
+    if "{}" not in template_txt:
+        raise ValueError("Prompt template must contain a literal {} code placeholder")
+    code2llm = "\n\n".join(parts[chunk_of[name]].strip() for name in GENE_FUNCTIONS)
+    block = (evidence["prompt_block"] + "\n") if evidence else ""
+    return (template_txt.replace("{}", code2llm, 1)
+            .replace("<EVIDENCE>\n", block).replace("<EVIDENCE>", block)
+            .replace("<TIMESTEPS>", f"{globals().get('XQC_EVAL_TIMESTEPS', 100000):,}")
+            .replace("<NUM_SEEDS>", str(globals().get("XQC_EVAL_SEEDS", 3))))
+
+
+def augment_gene(parts, input_filename, output_filename, template_txt, top_p, llm_model, temperature):
+    """Gene-scope mutation (LLMGE_MUTATION_SCOPE=gene, scripts/multiaux/VLMLOOP.md).
+
+    The model sees the whole XQC gene and returns one or both of its functions;
+    each returned function replaces its chunk. With LLMGE_MUTATION_EVIDENCE=vlm
+    and a trained parent, the prompt also carries the parent's learning curves
+    and rollout frames (src/mutation_evidence.py). No child is written when the
+    answer defines neither function, breaks one, or changes nothing.
+    """
+    chunk_of = {}
+    for idx, part in enumerate(parts):
+        for name in _function_sources(part):
+            if name in GENE_FUNCTIONS and idx > 0:
+                chunk_of[name] = idx
+    if set(chunk_of) != set(GENE_FUNCTIONS):
+        raise ValueError(f"gene-scope mutation needs both {GENE_FUNCTIONS}; {input_filename} has {sorted(chunk_of)}")
+
+    parent_id = os.path.basename(input_filename)[:-3].split("_", 1)[-1]
+    evidence = None
+    if globals().get("MUTATION_EVIDENCE", "none") == "vlm":
+        evidence = mutation_evidence.build(parent_id)
+        print(f"Mutation evidence for parent {parent_id}: "
+              f"{str(evidence['request']['n_images']) + ' images' if evidence else 'none (text-only mutation)'}",
+              flush=True)
+    txt2llm = fill_gene_prompt(template_txt, parts, chunk_of, evidence)
+    child_id = os.path.basename(output_filename)[:-3].split("_", 1)[-1]
+    llm_utils.SPOOL_REQUEST_EXTRA = {"operator": "mutation", "parent": parent_id, "child": child_id}
+    if evidence:
+        llm_utils.SPOOL_REQUEST_EXTRA["evidence"] = evidence["request"]
+    try:
+        code_from_llm = generate_augmented_code(txt2llm, 0, False, top_p, llm_model, temperature)
+    finally:
+        llm_utils.SPOOL_REQUEST_EXTRA = {}
+    if not code_from_llm or code_from_llm == "ERROR":
+        print("Rejected: the model returned no code block. No child written.", flush=True)
+        return
+    returned = {name: src for name, src in _function_sources(code_from_llm).items() if name in GENE_FUNCTIONS}
+    if not returned:
+        print(f"Rejected: the code block defines none of {GENE_FUNCTIONS}. No child written.", flush=True)
+        return
+    changed = []
+    for name, source in returned.items():
+        old_chunk = parts[chunk_of[name]]
+        # The forbidden patterns apply to the functions kept, not to the reason comment.
+        valid_code, invalid_reason = validate_generated_chunk(source)
+        problem = None if valid_code else invalid_reason
+        problem = problem or chunk_interface_problem(old_chunk, source)
+        if problem:
+            print(f"Rejected generated {name}: {problem}. No child written.", flush=True)
+            return
+        if not _same_code(_function_sources(old_chunk)[name], source):
+            changed.append(name)
+        parts[chunk_of[name]] = f"\n{extract_note(old_chunk)}{source}\n"
+    if not changed:
+        print("Rejected: the returned functions equal the parent's. No child written.", flush=True)
+        return
+    reason = next((line.strip() for line in code_from_llm.splitlines() if line.strip().startswith("# reason:")), "")
+    print(f"Gene-scope mutation of {parent_id}: changed {', '.join(changed)}"
+          f"{' with evidence' if evidence else ''}. {reason}", flush=True)
+    write_child(output_filename, parts)
+
+
 def augment_network(input_filename='network.py', output_filename='network_x.py', template_txt=None,
                     top_p=0.15, llm_model=LLM_LLAMA3, temperature=0.1, apply_quality_control=False):
     
     print(f'Loading {input_filename} code')
     print('Using')
     parts = split_file(input_filename)
+    if globals().get("MUTATION_SCOPE", "chunk") == "gene":
+        with open(os.path.join(ROOT_DIR, template_txt), 'r') as file:
+            gene_template = file.read()
+        gene_template = (gene_template.replace("<ENV_ID>", globals().get("MUJOCO_ENV_ID", "<ENV_ID>"))
+                         .replace("<ROBOT_TASK_NOTE>", globals().get("ROBOT_TASK_NOTE", "")))
+        return augment_gene(parts, input_filename, output_filename, gene_template, top_p, llm_model, temperature)
     # select code to be augmented randomly (the same draw as randint(1, len(parts))
     # unless frozen reward weights, LLMGE_AUX_WEIGHT_SIGMA=0, are left out)
     candidates = aux_weights.mutable_chunk_indices(parts, globals().get("AUX_WEIGHT_SIGMA", 0.5))

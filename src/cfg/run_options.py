@@ -22,6 +22,13 @@ to the LLM and evaluation jobs, so every process of a run agrees.
     MILESTONE_TIMESTEPS    LLMGE_MILESTONE_TIMESTEPS   results snapshot every this many steps
     MAP_DESCRIPTORS_OVERRIDE  LLMGE_MAP_DESCRIPTORS    "name:lo:hi,name:lo:hi" archive axes (unset: constants_Mujoco.py's)
     MAP_BINS_OVERRIDE      LLMGE_MAP_BINS              bins per archive axis (unset: constants_Mujoco.py's)
+    LLM_SPOOL              LLMGE_LLM_SPOOL             directory: every LLM call is a request file there,
+                                                       answered by scripts/multiaux/llm_sidecar.py (unset: the LLM server)
+    MUTATION_SCOPE         LLMGE_MUTATION_SCOPE        "chunk" (one random chunk, the default) | "gene"
+                                                       (the LLM sees the whole XQC gene and rewrites one or both chunks)
+    MUTATION_EVIDENCE      LLMGE_MUTATION_EVIDENCE     "none" | "vlm": the mutation prompt carries the parent's
+                                                       learning curves and rollout frames (scripts/multiaux/VLMLOOP.md)
+    GENE_CAPTURE           LLMGE_GENE_CAPTURE          on | off: every XQC gene job films its best and worst seed
 
 On/off variables accept 1/0, true/false, yes/no, on/off.
 
@@ -172,6 +179,30 @@ GENE_TIMESTEPS = {"td3": int(os.getenv("MUJOCO_EVAL_TIMESTEPS", "500000")),
                   "xqc": int(os.getenv("XQC_EVAL_TIMESTEPS", "100000"))}
 GENE_TRAIN_SEEDS = {"td3": 1, "xqc": int(os.getenv("XQC_EVAL_SEEDS", "3"))}
 
+#: VLM-in-the-loop mutation (scripts/multiaux/VLMLOOP.md).
+#: LLM_SPOOL: a directory on the shared file system. When set, every LLM call
+#: of the run (mutation, crossover) is written there as requests/<id>.json and
+#: the job waits for responses/<id>.json, which scripts/multiaux/llm_sidecar.py
+#: writes from a machine that can reach the model. No LLM server job is needed.
+LLM_SPOOL = os.path.expanduser(os.getenv("LLMGE_LLM_SPOOL", "").strip())
+#: Seconds an LLM job waits for its answer before it gives up (no child).
+LLM_SPOOL_TIMEOUT_SECONDS = int(os.getenv("LLMGE_LLM_SPOOL_TIMEOUT_SECONDS", str(3 * 60 * 60)))
+#: "chunk": the stock operator, one random chunk shown and rewritten.
+#: "gene": the whole XQC gene is shown and the answer may redefine
+#: get_architecture_kwargs(), get_xqc_kwargs() or both.
+MUTATION_SCOPE = os.getenv("LLMGE_MUTATION_SCOPE", "chunk").strip().lower()
+MUTATION_SCOPES = ("chunk", "gene")
+#: "vlm": a mutation of a trained parent also shows the model how the parent
+#: trained (learning curves of all seeds) and moves (frames of its best and
+#: worst seed). Needs the spool (images cannot go to the text LLM server),
+#: the gene scope and GENE_CAPTURE.
+MUTATION_EVIDENCE = os.getenv("LLMGE_MUTATION_EVIDENCE", "none").strip().lower()
+MUTATION_EVIDENCES = ("none", "vlm")
+#: Film the best and the worst training seed of every XQC gene at the end of
+#: its job (train_xqc_gene.py). Turn it on in every arm of a comparison, so
+#: gene jobs cost the same whether or not the frames are used.
+GENE_CAPTURE = _flag("LLMGE_GENE_CAPTURE", False)
+
 
 
 def _map_descriptors(name):
@@ -270,6 +301,17 @@ def check_run_options():
                          "set LLMGE_SLIDING_BOUNDARIES=0")
     if MULTI_AUX:
         _check_multi_aux()
+    if MUTATION_SCOPE not in MUTATION_SCOPES:
+        raise ValueError(f"LLMGE_MUTATION_SCOPE={MUTATION_SCOPE!r}: expected one of {', '.join(MUTATION_SCOPES)}")
+    if MUTATION_EVIDENCE not in MUTATION_EVIDENCES:
+        raise ValueError(f"LLMGE_MUTATION_EVIDENCE={MUTATION_EVIDENCE!r}: expected one of "
+                         f"{', '.join(MUTATION_EVIDENCES)}")
+    if MUTATION_SCOPE == "gene" and (SEED != "xqc" or MULTI_AUX):
+        raise ValueError("LLMGE_MUTATION_SCOPE=gene is written for plain XQC genes (LLMGE_SEED=xqc, "
+                         "no LLMGE_MULTI_AUX)")
+    if MUTATION_EVIDENCE == "vlm" and not (LLM_SPOOL and MUTATION_SCOPE == "gene" and GENE_CAPTURE):
+        raise ValueError("LLMGE_MUTATION_EVIDENCE=vlm needs LLMGE_LLM_SPOOL (the images go to the "
+                         "sidecar's model), LLMGE_MUTATION_SCOPE=gene and LLMGE_GENE_CAPTURE=1")
     if MILESTONE_TIMESTEPS <= 0:
         raise ValueError("LLMGE_MILESTONE_TIMESTEPS must be positive")
     if USE_LLM_EMITTERS and PARETO_FRONT_PER_CELL:
@@ -323,11 +365,15 @@ def describe_run_options():
     if MAP_DESCRIPTORS_OVERRIDE or MAP_BINS_OVERRIDE:
         axes = " x ".join(f"{n}[{lo:g},{hi:g}]" for n, lo, hi in MAP_DESCRIPTORS_OVERRIDE or []) or "default axes"
         archive = f"archive={axes}, {MAP_BINS_OVERRIDE or 'default'} bins "
+    llm = ""
+    if LLM_SPOOL or MUTATION_SCOPE != "chunk" or MUTATION_EVIDENCE != "none" or GENE_CAPTURE:
+        llm = (f"llm={'spool ' + LLM_SPOOL if LLM_SPOOL else 'server'} mutation_scope={MUTATION_SCOPE} "
+               f"mutation_evidence={MUTATION_EVIDENCE} gene_capture={'on' if GENE_CAPTURE else 'off'} ")
     return (f"robot={ROBOT} seed={SEED} llm_emitters={'on' if USE_LLM_EMITTERS else 'off'} "
             f"sliding_boundaries={'on' if SLIDING_BOUNDARIES else 'off'} "
             f"pareto_front_per_cell={'on' if PARETO_FRONT_PER_CELL else 'off'} "
             f"vlm={'on (' + VLM_MODEL_ID + ', every generation, ' + vlm_lam + ')' if USE_VLM else 'off'} "
-            f"multi_aux={multi_aux} {archive}"
+            f"multi_aux={multi_aux} {archive}{llm}"
             f"budget={TOTAL_TIMESTEPS:,} steps (snapshot every {MILESTONE_TIMESTEPS:,})")
 
 

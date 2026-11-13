@@ -309,7 +309,8 @@ def wait_for_llm_server(timeout=3600, check_interval=10):
     """Wait for local LLM server hostname file and HTTP endpoint to become ready."""
     global LLM_SERVER_READY
 
-    if not LOCAL_LLM:
+    if not LOCAL_LLM or globals().get("LLM_SPOOL"):
+        # No server to wait for: API models, or the request spool (run_options.py).
         return True
     # Checked before every LLM job, not just once: a server job can end or crash
     # (e.g. a bad GPU node) mid-run, and LLM jobs sent with no server all fail.
