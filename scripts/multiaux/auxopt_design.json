@@ -1,0 +1,1538 @@
+{
+ "pbrs0_s10": {
+  "mode": "pbrs",
+  "outer": 10,
+  "weights": [
+   {
+    "upright": 3.553,
+    "height_margin": 0.0,
+    "forward_speed": 8.36,
+    "leg_alternation": 5.458,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 95.958,
+    "forward_speed": 23.78,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 32.987,
+    "forward_speed": 55.478,
+    "leg_alternation": 0.0,
+    "steady_pitch": 47.45,
+    "speed_high": 29.548,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 18.662,
+    "height_margin": 33.457,
+    "forward_speed": 0.0,
+    "leg_alternation": 7.313,
+    "steady_pitch": 0.0,
+    "speed_high": 8.276,
+    "stride_open": 61.678
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 7.345,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 20.542,
+    "forward_speed": 19.403,
+    "leg_alternation": 20.026,
+    "steady_pitch": 14.75,
+    "speed_high": 0.0,
+    "stride_open": 38.077
+   },
+   {
+    "upright": 20.443,
+    "height_margin": 0.0,
+    "forward_speed": 7.265,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 5.867,
+    "stride_open": 3.498
+   },
+   {
+    "upright": 10.555,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 11.854,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 3.402,
+    "height_margin": 34.072,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 4.202,
+    "speed_high": 7.165,
+    "stride_open": 29.467
+   },
+   {
+    "upright": 48.281,
+    "height_margin": 0.0,
+    "forward_speed": 17.055,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   }
+  ]
+ },
+ "pbrs1_s10": {
+  "mode": "pbrs",
+  "outer": 10,
+  "weights": [
+   {
+    "upright": 0.0,
+    "height_margin": 11.826,
+    "forward_speed": 30.479,
+    "leg_alternation": 0.0,
+    "steady_pitch": 19.552,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 50.222,
+    "height_margin": 43.172,
+    "forward_speed": 9.392,
+    "leg_alternation": 0.0,
+    "steady_pitch": 71.943,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 12.753,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 52.361
+   },
+   {
+    "upright": 18.839,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 17.11,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 15.064,
+    "height_margin": 0.0,
+    "forward_speed": 40.452,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 3.139,
+    "stride_open": 24.505
+   },
+   {
+    "upright": 42.841,
+    "height_margin": 28.127,
+    "forward_speed": 60.084,
+    "leg_alternation": 0.0,
+    "steady_pitch": 10.489,
+    "speed_high": 0.0,
+    "stride_open": 47.254
+   },
+   {
+    "upright": 25.381,
+    "height_margin": 14.19,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 74.548,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 21.613,
+    "height_margin": 67.735,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 3.934,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 55.085
+   },
+   {
+    "upright": 62.488,
+    "height_margin": 0.0,
+    "forward_speed": 43.436,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 79.302,
+    "stride_open": 10.316
+   }
+  ]
+ },
+ "pbrs2_s10": {
+  "mode": "pbrs",
+  "outer": 10,
+  "weights": [
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 20.967,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 16.339,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 46.4,
+    "forward_speed": 44.13,
+    "leg_alternation": 0.0,
+    "steady_pitch": 15.325,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 11.178,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 99.403,
+    "height_margin": 10.778,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 50.474,
+    "forward_speed": 38.826,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 82.113,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 38.563,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 14.805,
+    "stride_open": 24.817
+   },
+   {
+    "upright": 3.643,
+    "height_margin": 18.143,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 7.668
+   },
+   {
+    "upright": 45.348,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 78.555
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 9.978,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   }
+  ]
+ },
+ "pbrs3_s10": {
+  "mode": "pbrs",
+  "outer": 10,
+  "weights": [
+   {
+    "upright": 6.143,
+    "height_margin": 4.013,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 3.369
+   },
+   {
+    "upright": 13.415,
+    "height_margin": 0.0,
+    "forward_speed": 5.597,
+    "leg_alternation": 16.624,
+    "steady_pitch": 6.11,
+    "speed_high": 6.322,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 66.036,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 20.724,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 11.78,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 3.189,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 66.842,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 6.049,
+    "height_margin": 34.093,
+    "forward_speed": 67.513,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 22.823
+   },
+   {
+    "upright": 66.877,
+    "height_margin": 15.369,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 10.224
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 7.411,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 37.195,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 11.835,
+    "height_margin": 0.0,
+    "forward_speed": 6.335,
+    "leg_alternation": 0.0,
+    "steady_pitch": 56.267,
+    "speed_high": 53.307,
+    "stride_open": 3.879
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 4.794,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 17.804,
+    "speed_high": 40.451,
+    "stride_open": 0.0
+   }
+  ]
+ },
+ "pbrs0_s20": {
+  "mode": "pbrs",
+  "outer": 20,
+  "weights": [
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 16.108,
+    "steady_pitch": 25.423,
+    "speed_high": 0.0,
+    "stride_open": 44.377
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 5.729,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 43.533
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 3.72,
+    "forward_speed": 16.314,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 34.462
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 19.352,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 91.294,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 24.942,
+    "height_margin": 0.0,
+    "forward_speed": 58.046,
+    "leg_alternation": 54.026,
+    "steady_pitch": 8.395,
+    "speed_high": 36.691,
+    "stride_open": 24.641
+   },
+   {
+    "upright": 3.601,
+    "height_margin": 3.016,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 18.883,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 62.55,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 51.638,
+    "speed_high": 15.813,
+    "stride_open": 15.205
+   },
+   {
+    "upright": 18.012,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 59.816,
+    "speed_high": 42.274,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 32.191,
+    "height_margin": 43.696,
+    "forward_speed": 62.929,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 9.644
+   },
+   {
+    "upright": 70.789,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 7.358,
+    "stride_open": 7.817
+   }
+  ]
+ },
+ "pbrs1_s20": {
+  "mode": "pbrs",
+  "outer": 20,
+  "weights": [
+   {
+    "upright": 45.378,
+    "height_margin": 17.905,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 49.44,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 66.594,
+    "speed_high": 31.485,
+    "stride_open": 23.401
+   },
+   {
+    "upright": 27.871,
+    "height_margin": 30.186,
+    "forward_speed": 4.63,
+    "leg_alternation": 0.0,
+    "steady_pitch": 8.906,
+    "speed_high": 0.0,
+    "stride_open": 6.652
+   },
+   {
+    "upright": 30.843,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 97.211,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 59.211
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 3.324,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 99.871
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 4.306,
+    "leg_alternation": 7.853,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 66.148,
+    "forward_speed": 16.033,
+    "leg_alternation": 0.0,
+    "steady_pitch": 38.005,
+    "speed_high": 9.443,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 13.65,
+    "height_margin": 0.0,
+    "forward_speed": 7.948,
+    "leg_alternation": 0.0,
+    "steady_pitch": 9.259,
+    "speed_high": 0.0,
+    "stride_open": 22.654
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 6.302,
+    "forward_speed": 95.457,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 25.302,
+    "stride_open": 30.199
+   }
+  ]
+ },
+ "pbrs2_s20": {
+  "mode": "pbrs",
+  "outer": 20,
+  "weights": [
+   {
+    "upright": 5.824,
+    "height_margin": 74.823,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 7.716,
+    "speed_high": 8.286,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 3.911,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 4.553,
+    "stride_open": 3.825
+   },
+   {
+    "upright": 85.684,
+    "height_margin": 0.0,
+    "forward_speed": 19.105,
+    "leg_alternation": 0.0,
+    "steady_pitch": 21.887,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 33.357,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 55.47,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 13.779
+   },
+   {
+    "upright": 66.551,
+    "height_margin": 0.0,
+    "forward_speed": 7.348,
+    "leg_alternation": 0.0,
+    "steady_pitch": 4.57,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 4.13,
+    "forward_speed": 0.0,
+    "leg_alternation": 20.133,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 25.074,
+    "steady_pitch": 31.942,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 4.117,
+    "steady_pitch": 0.0,
+    "speed_high": 30.254,
+    "stride_open": 15.95
+   }
+  ]
+ },
+ "pbrs3_s20": {
+  "mode": "pbrs",
+  "outer": 20,
+  "weights": [
+   {
+    "upright": 7.814,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 18.642,
+    "stride_open": 71.649
+   },
+   {
+    "upright": 68.81,
+    "height_margin": 0.0,
+    "forward_speed": 7.007,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 60.583,
+    "forward_speed": 17.925,
+    "leg_alternation": 0.0,
+    "steady_pitch": 18.917,
+    "speed_high": 0.0,
+    "stride_open": 7.18
+   },
+   {
+    "upright": 16.543,
+    "height_margin": 0.0,
+    "forward_speed": 14.396,
+    "leg_alternation": 67.051,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 25.641,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 4.347,
+    "stride_open": 7.533
+   },
+   {
+    "upright": 29.069,
+    "height_margin": 0.0,
+    "forward_speed": 3.04,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 20.113,
+    "height_margin": 5.939,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 3.052,
+    "speed_high": 12.245,
+    "stride_open": 74.309
+   },
+   {
+    "upright": 20.158,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 81.447,
+    "stride_open": 13.677
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 47.194,
+    "forward_speed": 89.708,
+    "leg_alternation": 0.0,
+    "steady_pitch": 48.417,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 3.785,
+    "forward_speed": 14.585,
+    "leg_alternation": 23.561,
+    "steady_pitch": 24.457,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   }
+  ]
+ },
+ "bonus0_s10": {
+  "mode": "bonus",
+  "outer": 10,
+  "weights": [
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.15
+   },
+   {
+    "upright": 1.522,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.859
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.309,
+    "forward_speed": 0.871,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.353
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 1.497,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.386
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.561,
+    "stride_open": 0.132
+   },
+   {
+    "upright": 0.775,
+    "height_margin": 2.068,
+    "forward_speed": 1.067,
+    "leg_alternation": 0.682,
+    "steady_pitch": 0.0,
+    "speed_high": 0.508,
+    "stride_open": 0.442
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.167,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.971
+   },
+   {
+    "upright": 0.56,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.177,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 1.718
+   },
+   {
+    "upright": 0.36,
+    "height_margin": 0.0,
+    "forward_speed": 2.128,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.138,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 1.036,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 1.434
+   }
+  ]
+ },
+ "bonus1_s10": {
+  "mode": "bonus",
+  "outer": 10,
+  "weights": [
+   {
+    "upright": 0.0,
+    "height_margin": 0.211,
+    "forward_speed": 1.616,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.253,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 2.48,
+    "height_margin": 0.465,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 2.465
+   },
+   {
+    "upright": 0.274,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 1.882,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.511,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.1,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 1.454,
+    "height_margin": 2.703,
+    "forward_speed": 1.379,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.594,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.11,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.391,
+    "stride_open": 1.083
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.408,
+    "forward_speed": 0.19,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.318,
+    "stride_open": 2.875
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.486,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 2.907,
+    "stride_open": 1.316
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.104,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 2.277
+   }
+  ]
+ },
+ "bonus2_s10": {
+  "mode": "bonus",
+  "outer": 10,
+  "weights": [
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.255,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 2.399,
+    "stride_open": 0.314
+   },
+   {
+    "upright": 2.843,
+    "height_margin": 0.0,
+    "forward_speed": 0.313,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.165,
+    "speed_high": 0.0,
+    "stride_open": 0.893
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.155,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.485,
+    "stride_open": 1.785
+   },
+   {
+    "upright": 0.982,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.324,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 2.744
+   },
+   {
+    "upright": 0.807,
+    "height_margin": 0.0,
+    "forward_speed": 0.279,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.185,
+    "speed_high": 2.278,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.21
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.851,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.266,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.256,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.508,
+    "stride_open": 0.167
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 2.965,
+    "leg_alternation": 0.0,
+    "steady_pitch": 2.328,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.213,
+    "height_margin": 0.462,
+    "forward_speed": 0.514,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.407
+   }
+  ]
+ },
+ "bonus3_s10": {
+  "mode": "bonus",
+  "outer": 10,
+  "weights": [
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.391
+   },
+   {
+    "upright": 0.205,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.62,
+    "stride_open": 0.233
+   },
+   {
+    "upright": 1.992,
+    "height_margin": 0.153,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.334,
+    "speed_high": 0.0,
+    "stride_open": 0.639
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.19,
+    "stride_open": 0.102
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.177,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.124,
+    "speed_high": 0.0,
+    "stride_open": 2.918
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.689,
+    "forward_speed": 0.604,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.165,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.304,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.19,
+    "height_margin": 0.254,
+    "forward_speed": 0.0,
+    "leg_alternation": 1.216,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.295
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.219,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.171,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.125,
+    "speed_high": 0.0,
+    "stride_open": 1.195
+   }
+  ]
+ },
+ "bonus0_s20": {
+  "mode": "bonus",
+  "outer": 20,
+  "weights": [
+   {
+    "upright": 0.412,
+    "height_margin": 0.327,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.131,
+    "speed_high": 0.884,
+    "stride_open": 0.199
+   },
+   {
+    "upright": 0.102,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.137,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 1.199,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 1.219
+   },
+   {
+    "upright": 1.879,
+    "height_margin": 0.178,
+    "forward_speed": 2.694,
+    "leg_alternation": 0.0,
+    "steady_pitch": 2.467,
+    "speed_high": 0.0,
+    "stride_open": 0.2
+   },
+   {
+    "upright": 2.142,
+    "height_margin": 0.837,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.768
+   },
+   {
+    "upright": 0.52,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.109
+   },
+   {
+    "upright": 0.276,
+    "height_margin": 0.419,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.246
+   },
+   {
+    "upright": 2.114,
+    "height_margin": 0.453,
+    "forward_speed": 0.159,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 2.091,
+    "stride_open": 0.355
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.264
+   },
+   {
+    "upright": 0.993,
+    "height_margin": 0.928,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.171
+   }
+  ]
+ },
+ "bonus1_s20": {
+  "mode": "bonus",
+  "outer": 20,
+  "weights": [
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 2.388,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.895,
+    "stride_open": 0.245
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 1.127,
+    "forward_speed": 0.117,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.256,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.498,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.126,
+    "stride_open": 0.246
+   },
+   {
+    "upright": 2.402,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.259,
+    "steady_pitch": 1.048,
+    "speed_high": 1.277,
+    "stride_open": 0.709
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.56,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.139,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 2.798,
+    "height_margin": 0.0,
+    "forward_speed": 2.174,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 1.315,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 1.423,
+    "height_margin": 2.146,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.958
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.14,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 1.961,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.182,
+    "speed_high": 0.107,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 1.139,
+    "height_margin": 0.856,
+    "forward_speed": 0.621,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   }
+  ]
+ },
+ "bonus2_s20": {
+  "mode": "bonus",
+  "outer": 20,
+  "weights": [
+   {
+    "upright": 0.418,
+    "height_margin": 0.0,
+    "forward_speed": 0.921,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 2.853
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.124,
+    "steady_pitch": 0.0,
+    "speed_high": 0.138,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.146,
+    "leg_alternation": 1.963,
+    "steady_pitch": 0.401,
+    "speed_high": 0.148,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.117,
+    "forward_speed": 0.764,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.122,
+    "forward_speed": 1.398,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 1.317
+   },
+   {
+    "upright": 1.366,
+    "height_margin": 2.699,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 1.424
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.282,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 2.64
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.151,
+    "forward_speed": 0.292,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.639,
+    "stride_open": 0.272
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 1.601,
+    "steady_pitch": 0.0,
+    "speed_high": 0.437,
+    "stride_open": 2.574
+   },
+   {
+    "upright": 1.044,
+    "height_margin": 0.0,
+    "forward_speed": 0.107,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   }
+  ]
+ },
+ "bonus3_s20": {
+  "mode": "bonus",
+  "outer": 20,
+  "weights": [
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.988,
+    "stride_open": 0.123
+   },
+   {
+    "upright": 0.384,
+    "height_margin": 0.0,
+    "forward_speed": 1.285,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.354,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.247,
+    "speed_high": 0.0,
+    "stride_open": 0.324
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 2.819,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.929,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.23,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.373,
+    "leg_alternation": 0.0,
+    "steady_pitch": 1.615,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.47,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 2.475,
+    "speed_high": 0.0,
+    "stride_open": 0.0
+   },
+   {
+    "upright": 0.12,
+    "height_margin": 1.114,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.324,
+    "speed_high": 0.0,
+    "stride_open": 0.643
+   },
+   {
+    "upright": 1.07,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 1.549,
+    "steady_pitch": 1.518,
+    "speed_high": 1.08,
+    "stride_open": 2.262
+   },
+   {
+    "upright": 0.0,
+    "height_margin": 0.0,
+    "forward_speed": 0.0,
+    "leg_alternation": 0.0,
+    "steady_pitch": 0.0,
+    "speed_high": 0.462,
+    "stride_open": 0.0
+   }
+  ]
+ }
+}

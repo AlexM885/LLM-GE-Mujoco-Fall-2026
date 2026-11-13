@@ -1,0 +1,42 @@
+# Aux-reward optimisation: which terms, how strong, which mode?
+
+Goal: find the reward-term weights that most improve XQC on Walker2d-v5, then
+confirm them on fresh seeds. Written before any screen run.
+
+## What the existing runs already say
+
+100 shaped walkers with 100 weight mixes (coach pilot + equal arm, PBRS, total
+30, seeds 10..29) against their 20 unshaped controls, regression with seed
+fixed effects:
+
+| per unit of weight | upright | height_margin | forward_speed | leg_alternation | steady_pitch |
+|---|---|---|---|---|---|
+| final return | +37 (t 1.1) | +23 (0.5) | -82 (-1.7) | -75 (-1.9) | +24 (0.7) |
+| mean return over training | +13 (1.0) | +12 (0.6) | +2 (0.1) | **-60 (-3.7)** | -17 (-1.3) |
+| return at 100k | +7 (0.2) | +52 (1.0) | +50 (1.0) | **-124 (-2.9)** | -64 (-1.8) |
+
+Shaping at total 30 slowed learning on average (mean return over training -301,
+se 129). leg_alternation is the term that does it: a product of two joint
+velocities, so its potential jumps every step.
+
+## Screen
+
+- Library `hand_walker2d_v2.json`: the five terms plus `speed_high` (speed up to
+  8 m/s; forward_speed saturates at 4, below where trained walkers run) and
+  `stride_open` (thigh separation, a position-based stride term).
+- 160 runs: 16 jobs x 10 seeds, each seed its own weight vector
+  (`auxopt_design.py`, seeded; `auxopt_design.json`). Each term is switched on
+  with probability 0.45 (steady_pitch 0.3, leg_alternation 0.2), weight
+  log-uniform in [3, 100] for PBRS and [0.1, 3] for bonus mode. 8 jobs per mode,
+  outer seeds 10 and 20, 300k steps. Controls: `stage2b/control/seed{10,20}`.
+- Outcomes per run: final return, mean return over training (AUC), return at 100k.
+- Model per mode: outcome ~ seed fixed effects + for each term (on/off) and
+  (log weight when on). Reported with standard errors.
+
+## Confirmation
+
+The screen picks one weight vector per mode (terms with a positive on-effect on
+AUC and final return, at the weight level the fit prefers; none if no term is
+positive). Each pick and an unshaped control train on 20 fresh seeds (30..49),
+all seeds with the same weights. Pass = paired difference vs control > 0 with
+the 95% CI excluding 0, on AUC or final return, without losing the other.

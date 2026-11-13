@@ -1,0 +1,44 @@
+{
+  "schema": "aux-reward-library-v1",
+  "name": "hand_walker2d_v2",
+  "source": "hand",
+  "env": "Walker2d-v5",
+  "note": "hand_walker2d plus two terms for the aux-reward optimisation screen (scripts/multiaux/AUXOPT.md): a speed term that does not saturate at 4 m/s, and a position-based stride term (leg_alternation is a velocity product, whose PBRS signal is noisy). State-only potentials in [0, 1].",
+  "components": [
+    {
+      "name": "upright",
+      "description": "torso level: 1 at zero pitch, ~0.33 at |pitch|=0.3 rad",
+      "code": "def aux_reward(obs, action, info):\n    return float(np.exp(-np.square(obs[1] / 0.3)))\n"
+    },
+    {
+      "name": "height_margin",
+      "description": "torso height above the 0.8 m fall limit, saturating at the 1.25 m standing height",
+      "code": "def aux_reward(obs, action, info):\n    return float(np.clip((obs[0] - 0.8) / 0.45, 0.0, 1.0))\n"
+    },
+    {
+      "name": "forward_speed",
+      "description": "forward torso velocity, saturating at 4 m/s",
+      "code": "def aux_reward(obs, action, info):\n    return float(np.clip(obs[8] / 4.0, 0.0, 1.0))\n"
+    },
+    {
+      "name": "leg_alternation",
+      "description": "right and left thighs swinging in opposite directions (anti-phase gait)",
+      "code": "def aux_reward(obs, action, info):\n    return float(0.5 - 0.5 * np.tanh(obs[11] * obs[14]))\n"
+    },
+    {
+      "name": "steady_pitch",
+      "description": "low torso pitch rate (no rocking)",
+      "code": "def aux_reward(obs, action, info):\n    return float(np.exp(-np.square(obs[10]) / 4.0))\n"
+    },
+    {
+      "name": "speed_high",
+      "description": "forward torso velocity, saturating at 8 m/s (trained walkers run at 5-6 m/s, above forward_speed's 4 m/s cap)",
+      "code": "def aux_reward(obs, action, info):\n    return float(np.clip(obs[8] / 8.0, 0.0, 1.0))\n"
+    },
+    {
+      "name": "stride_open",
+      "description": "thighs apart: |right hip angle - left hip angle|, saturating at 1 rad (a split-leg stride, not a two-footed hop)",
+      "code": "def aux_reward(obs, action, info):\n    return float(np.clip(abs(obs[2] - obs[5]), 0.0, 1.0))\n"
+    }
+  ]
+}
