@@ -78,3 +78,24 @@ Shaped minus control, mean over all runs (se): PBRS AUC -397 (94), final -332
 
 Pass criterion unchanged: paired difference vs control over the 20 seeds > 0
 with the 95% CI excluding 0 on AUC or final return, without losing the other.
+
+## Confirmation result (2026-11-13): not passed
+
+20 fresh seeds (30..49), 300k steps, paired with the unshaped control
+(`auxconf/control`: final 4625, AUC 4095, return at 100k 3332). Mean paired
+difference [95% CI], dz, sign-flip p, seeds won.
+
+| arm | final return | AUC | return at 100k |
+|---|---|---|---|
+| pbrs_speedhigh50 | -282 [-1563, +999], dz -0.10, p 0.65, 10/20 | -141 [-416, +134], dz -0.24, p 0.29, 7/20 | +432 [-600, +1464], dz 0.20, p 0.39, 10/20 |
+| bonus_fwd3 (exploratory) | +435 [-911, +1782], dz 0.15, p 0.50, 12/20 | -168 [-548, +212], dz -0.21, p 0.36, 10/20 | +446 [-434, +1326], dz 0.24, p 0.30, 13/20 |
+
+- Neither arm beats the control. The screen's `speed_high` effect (+258 AUC,
+  +712 final) did not replicate: it was the best of 14 term-by-mode estimates,
+  none of which was individually significant after correction.
+- What the data supports for this library on Walker2d with XQC: the best weight
+  vector is no shaping. The only reliable effect in 280 shaped runs (100 old,
+  160 screen, 20+20 confirmation) is that `leg_alternation` under PBRS slows
+  learning; it should be dropped from any library a VLM or evolution draws from.
+- Resolution: with 20 paired seeds the CI half-width is about 300 on AUC and
+  1300 on final return, so a gain smaller than that is not excluded.
