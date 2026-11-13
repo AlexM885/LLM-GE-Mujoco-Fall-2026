@@ -25,6 +25,35 @@ import mutation_evidence
 
 #: The two chunks of an XQC gene, by the function each defines (gene-scope mutation).
 GENE_FUNCTIONS = ("get_architecture_kwargs", "get_xqc_kwargs")
+#: Gene-scope mutation draws one focus per mutation, uniformly: what the stock
+#: operator's random chunk does, in finer steps. Without it a strong model
+#: writes its favourite edit for every parent (generation 0 of the first
+#: launch: "updates_per_step 2 -> 3" in 9 of 10 children). LLMGE_MUTATION_FOCUS
+#: names one instead (the one-step test gives both arms the same focus).
+MUTATION_FOCI = (
+    ("network_size", "the network size: hidden_dims_critic and hidden_dims_actor (width and depth)"),
+    ("network_structure", "the networks' normalisation and structure: use_batch_norm, use_weight_norm, "
+                          "use_layer_norm, pre_activation_bn, normalize_last_layer, skip_connections"),
+    ("learning_rates", "the learning rates and their schedule: actor_lr, critic_lr, temp_lr, lr_end"),
+    ("update_rules", "the target and policy updates: tau, policy_delay"),
+    ("exploration", "exploration: init_temperature and temp_lr"),
+    ("replay", "the replay ratio and batch: updates_per_step, batch_size"),
+    ("regularisation", "regularisation: weight_decay"),
+)
+FOCUS_SENTENCE = ("Focus of this mutation, drawn at random: {}. Make your change there, unless evidence shown "
+                  "above about how this gene trains and moves points to a different cause of its limits; "
+                  "without such evidence, stay with the focus.")
+
+
+def pick_focus():
+    """(name, description) of this mutation's focus: LLMGE_MUTATION_FOCUS, else a uniform draw."""
+    wanted = os.getenv("LLMGE_MUTATION_FOCUS", "").strip()
+    if wanted:
+        named = dict(MUTATION_FOCI)
+        if wanted not in named:
+            raise ValueError(f"LLMGE_MUTATION_FOCUS={wanted!r}: expected one of {', '.join(named)}")
+        return wanted, named[wanted]
+    return MUTATION_FOCI[np.random.randint(len(MUTATION_FOCI))]
 
 def validate_generated_chunk(code_from_llm):
     """Reject common invalid patterns as defined by config"""
@@ -81,15 +110,17 @@ def _same_code(a, b):
         return False
 
 
-def fill_gene_prompt(template_txt, parts, chunk_of, evidence):
+def fill_gene_prompt(template_txt, parts, chunk_of, evidence, focus):
     """The gene-scope prompt: both chunks in the template's code slot, then the
-    rules with their <EVIDENCE> slot filled (or emptied) and the training budget."""
+    rules with their <EVIDENCE> slot filled (or emptied), the focus sentence
+    and the training budget."""
     if "{}" not in template_txt:
         raise ValueError("Prompt template must contain a literal {} code placeholder")
     code2llm = "\n\n".join(parts[chunk_of[name]].strip() for name in GENE_FUNCTIONS)
     block = (evidence["prompt_block"] + "\n") if evidence else ""
     return (template_txt.replace("{}", code2llm, 1)
             .replace("<EVIDENCE>\n", block).replace("<EVIDENCE>", block)
+            .replace("<FOCUS>", FOCUS_SENTENCE.format(focus[1]))
             .replace("<TIMESTEPS>", f"{globals().get('XQC_EVAL_TIMESTEPS', 100000):,}")
             .replace("<NUM_SEEDS>", str(globals().get("XQC_EVAL_SEEDS", 3))))
 
@@ -118,9 +149,12 @@ def augment_gene(parts, input_filename, output_filename, template_txt, top_p, ll
         print(f"Mutation evidence for parent {parent_id}: "
               f"{str(evidence['request']['n_images']) + ' images' if evidence else 'none (text-only mutation)'}",
               flush=True)
-    txt2llm = fill_gene_prompt(template_txt, parts, chunk_of, evidence)
+    focus = pick_focus()
+    print(f"Mutation focus: {focus[0]}", flush=True)
+    txt2llm = fill_gene_prompt(template_txt, parts, chunk_of, evidence, focus)
     child_id = os.path.basename(output_filename)[:-3].split("_", 1)[-1]
-    llm_utils.SPOOL_REQUEST_EXTRA = {"operator": "mutation", "parent": parent_id, "child": child_id}
+    llm_utils.SPOOL_REQUEST_EXTRA = {"operator": "mutation", "parent": parent_id, "child": child_id,
+                                     "focus": focus[0]}
     if evidence:
         llm_utils.SPOOL_REQUEST_EXTRA["evidence"] = evidence["request"]
     try:

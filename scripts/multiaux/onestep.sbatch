@@ -7,7 +7,7 @@
 #   RUN=vl_gen0 [DRAW_FROM=0] [DRAW_TO=1] sbatch --export=ALL scripts/multiaux/onestep.sbatch
 #
 # Draw d of parent i (parents sorted by id) uses stock template ((i + 2 d) mod 4) + 1
-# in both arms. Child ids: os<T|V><i, 2 digits>d<d>. Everything goes to
+# and focus number (i + 3 d) mod 7 (MUTATION_FOCI of src/llm_mutation.py) in both arms. Child ids: os<T|V><i, 2 digits>d<d>. Everything goes to
 # $MULTIAUX_ROOT/vlmloop/onestep/: children.tsv (arm, parent, draw, template,
 # child, written, eval_id), logs/<child>.log, jobs.txt. Children with the same
 # settings (in any arm) train once: eval_id names the gene that is trained.
@@ -50,16 +50,18 @@ mutate() {  # arm parent index draw
     child=$(printf 'os%s%02dd%d' "$letter" "$i" "$d")
     grep -q "$(printf '\t')$child$(printf '\t')" "$TEST/children.tsv" && return 0
     tno=$(( (i + 2 * d) % 4 + 1 ))
+    local foci=(network_size network_structure learning_rates update_rules exploration replay regularisation)
+    local focus="${foci[$(( (i + 3 * d) % 7 ))]}"
     tfile="$TEST/templates/$child.txt"
     { cat "templates/Mujoco/XQC/$tno.txt"; echo; cat templates/Mujoco/XQC_ConstantRules_gene.txt; } > "$tfile"
     rm -f "$MODELS/network_$child.py"
-    LLMGE_MUTATION_EVIDENCE="$evidence" LLMGE_RUN="onestep" uv run python src/llm_mutation.py \
+    LLMGE_MUTATION_EVIDENCE="$evidence" LLMGE_MUTATION_FOCUS="$focus" LLMGE_RUN="onestep" uv run python src/llm_mutation.py \
         "$MODELS/network_$parent.py" "$MODELS/network_$child.py" "$tfile" --top_p 0.1 --temperature 0.2 \
         --apply_quality_control False --llm_model llama3 > "$TEST/logs/$child.log" 2>&1
     local written=0; [ -f "$MODELS/network_$child.py" ] && written=1
     # One line per child, appended whole (short lines: safe from parallel writers).
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$arm" "$parent" "$d" "$tno" "$child" "$written" >> "$TEST/children.tsv"
-    echo "[onestep] $child ($arm, parent $parent, draw $d, template $tno): written=$written"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$arm" "$parent" "$d" "$tno" "$child" "$written" "$focus" >> "$TEST/children.tsv"
+    echo "[onestep] $child ($arm, parent $parent, draw $d, template $tno, focus $focus): written=$written"
 }
 
 for (( d = DRAW_FROM; d <= DRAW_TO; d++ )); do

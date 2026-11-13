@@ -105,8 +105,7 @@ def build(gene_id, run_dir=None):
         first = last + 1
     lines += [
         "In the frames the robot moves to the right; its RIGHT leg is blue and its LEFT leg is red.",
-        "Look at every image before you decide. Work out from this evidence what limits this gene, and "
-        "make the change that addresses it.",
+        "Look at every image before you decide, and work out from this evidence what limits this gene.",
     ]
     request = {"gene_id": gene_id, "run_dir": run_dir, "env": capture.get("env"),
                "timesteps": capture["timesteps"], "num_seeds": capture["num_seeds"],

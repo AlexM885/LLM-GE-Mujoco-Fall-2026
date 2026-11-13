@@ -1,4 +1,5 @@
 <EVIDENCE>
+<FOCUS>
 Mujoco RL (XQC) hard rules:
 1. Return exactly one complete Python code block and no prose outside the code block. The first line inside the code block is a comment, `# reason: ...`, saying in one or two sentences what you changed and why.
 2. The code block above shows the whole gene: the two chunks of sota/XQC/llmge/network.py, get_architecture_kwargs() and get_xqc_kwargs(). Your code block redefines one of these functions or both. A function you leave out keeps its current settings.

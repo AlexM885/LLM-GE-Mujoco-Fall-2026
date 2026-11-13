@@ -44,6 +44,18 @@ same in both arms:
   templates, but the model sees both chunks of the gene and may rewrite one or
   both (`templates/Mujoco/XQC_ConstantRules_gene.txt`, which also states the
   training budget and the time limit). The stock operator shows one random chunk.
+- **A random focus per mutation** (`MUTATION_FOCI` in `src/llm_mutation.py`):
+  one of seven groups of settings (network size, normalisation and structure,
+  learning rates, target and policy updates, exploration, replay ratio and
+  batch, regularisation), drawn uniformly, with the sentence "Make your change
+  there, unless evidence shown above about how this gene trains and moves
+  points to a different cause of its limits; without such evidence, stay with
+  the focus." It does what the stock operator's random chunk does, in finer
+  steps. Added after the first launch of generation 0 was stopped before any
+  gene had trained: without it Claude wrote the same edit (updates_per_step
+  2 -> 3) in 9 of 10 children of the seed; with it, 10 trial mutations of the
+  seed gave 9 different genes. The text arm never has evidence, so it follows
+  the focus; the vlm arm may leave it when the evidence says so.
 - **Every gene job films its best and worst seed** (`LLMGE_GENE_CAPTURE=1`), so
   jobs cost the same in both arms. 10 seeds x 100,000 steps per gene, 10
   evaluation episodes per seed; fitness = mean final return over the seeds.
@@ -55,7 +67,8 @@ same in both arms:
 
 Crossover is text-only in both arms. A parent without evidence (the untrained
 seed gene, a failed capture) is mutated text-only in the vlm arm too. So the
-arms differ in one thing: whether a mutation sees evidence about its parent.
+arms differ in one thing: whether a mutation sees evidence about its parent
+(and so whether the clause that lets it leave the focus can ever apply).
 What the evidence adds is a mix of pictures (frames, plot) and the numbers
 written into the paragraph; this design does not separate them.
 
@@ -64,7 +77,8 @@ written into the paragraph; this design does not separate them.
 Parents: every valid gene of generation 0 of the run `vl_gen0` (10 genes
 created from the seed gene by the text operator, trained at the loop's budget).
 For each parent, 2 draws; draw d of parent i (parents sorted by id, i from 0)
-uses stock template `((i + 2 d) mod 4) + 1` in both arms. Each (parent, draw) is
+uses stock template `((i + 2 d) mod 4) + 1` and focus number `(i + 3 d) mod 7`
+in both arms. Each (parent, draw) is
 mutated once per arm with exactly the loop's operator code
 (`src/llm_mutation.py`), giving up to 20 pairs of children. Every child trains
 like a gene of the loop (`gene_eval.sbatch`: 10 seeds, 100,000 steps).
