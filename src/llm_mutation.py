@@ -149,6 +149,15 @@ def augment_gene(parts, input_filename, output_filename, template_txt, top_p, ll
     evidence = None
     if globals().get("MUTATION_EVIDENCE", "none") == "vlm":
         evidence = mutation_evidence.build(parent_id)
+        # Triage (LLMGE_EVIDENCE_BELOW): evidence only for a parent that scores
+        # below this return. A parent at or above it is mutated exactly as in
+        # the text arm: on working parents the evidence bought nothing in two
+        # one-step tests and pushed the edits toward caution (VLMLOOP.md).
+        below = os.getenv("LLMGE_EVIDENCE_BELOW", "").strip()
+        if evidence and below and evidence["request"]["mean_return"] >= float(below):
+            print(f"Parent {parent_id} scores {evidence['request']['mean_return']:.0f} >= {below}: "
+                  "no evidence shown (triage)", flush=True)
+            evidence = None
         print(f"Mutation evidence for parent {parent_id}: "
               f"{str(evidence['request']['n_images']) + ' images' if evidence else 'none (text-only mutation)'}",
               flush=True)

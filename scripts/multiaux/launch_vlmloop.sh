@@ -33,6 +33,7 @@
 #   XQC_GENE_EVAL_INTERVAL (12500: points of the learning curves)
 #   USE_LLM_EMITTERS (0)  LLMGE_FIX_CROSSOVER (1)  MUJOCO_TOTAL_TIMESTEPS (0)
 #   LLMGE_EVIDENCE_REFERENCE (empty: gene id whose seeds are the grey lines of the evidence plot)
+#   LLMGE_EVIDENCE_BELOW (empty: the vlm arm shows evidence only for parents scoring below this return)
 # Not part of the identity: LLMGE_GENE_TIME (2:30:00), LLMGE_GENE_CONSTRAINT (sbatch -C of the
 # gene jobs, e.g. HX00 for the H100/H200 nodes; unset: the template's nvidia-gpu),
 # LLMGE_GENE_CPUS (4: cores per gene job; the template asks for 12, which a 10-seed gene does not need),
@@ -76,6 +77,8 @@ export LLMGE_LLM_SPOOL="${LLMGE_LLM_SPOOL:-$MULTIAUX_ROOT/spool}"
 export LLMGE_MUTATION_SCOPE=gene LLMGE_MUTATION_EVIDENCE="$EVIDENCE" LLMGE_GENE_CAPTURE=1
 # Gene id whose seeds are drawn in grey in the evidence plot (src/mutation_evidence.py); empty = none.
 export LLMGE_EVIDENCE_REFERENCE="${LLMGE_EVIDENCE_REFERENCE:-}"
+# Triage: the vlm arm shows evidence only for parents scoring below this return; empty = always.
+export LLMGE_EVIDENCE_BELOW="${LLMGE_EVIDENCE_BELOW:-}"
 export LLMGE_GENE_TIME="${LLMGE_GENE_TIME:-2:30:00}"
 export LLMGE_GENE_CPUS="${LLMGE_GENE_CPUS:-4}"
 IDENTITY_KEYS=(LLMGE_MAP_DESCRIPTORS LLMGE_MAP_BINS LLMGE_POP_SIZE MUJOCO_TOTAL_TIMESTEPS
@@ -83,7 +86,7 @@ IDENTITY_KEYS=(LLMGE_MAP_DESCRIPTORS LLMGE_MAP_BINS LLMGE_POP_SIZE MUJOCO_TOTAL_
                USE_LLM_EMITTERS LLMGE_FIX_CROSSOVER LLMGE_MIGRATION_GEN LLMGE_ROBOT LLMGE_SEED
                LLMGE_USE_VLM LLMGE_MULTI_AUX LLMGE_PARETO_FRONT_PER_CELL LLMGE_SLIDING_BOUNDARIES
                LLMGE_LLM_SPOOL LLMGE_MUTATION_SCOPE LLMGE_MUTATION_EVIDENCE LLMGE_GENE_CAPTURE
-               LLMGE_EVIDENCE_REFERENCE)
+               LLMGE_EVIDENCE_REFERENCE LLMGE_EVIDENCE_BELOW)
 for k in LLMGE_MAP_BINS LLMGE_POP_SIZE LLMGE_NUM_GENERATIONS MUJOCO_TOTAL_TIMESTEPS \
          XQC_EVAL_TIMESTEPS XQC_EVAL_SEEDS XQC_GENE_EVAL_INTERVAL MUJOCO_EVAL_EPISODES; do
     ma_is_uint "${!k}" || ma_die "$k=${!k}: expected a whole number"
