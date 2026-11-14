@@ -120,6 +120,42 @@ Read-out, fixed now:
 "Ends ahead" = the vlm arm is higher on 3 and on 1. One pair of runs: a lead is
 reported with its size and the seed-to-seed spread, not as a significance claim.
 
+## Step 1 result (2026-11-14): no effect on healthy parents, design dropped
+
+`onestep_analyze.py`, 20 pairs (32 distinct children trained; 9 pairs are the
+same gene in both arms or clones of the parent). Parents: the 10 genes of
+`vl_gen0`, 2,784 to 3,981.
+
+| | text arm | vlm arm |
+|---|---|---|
+| child - parent, mean | +63 | +85 |
+| children above their parent | 7 of 20 | 8 of 20 |
+| children that hit the time limit (scored as parent) | 2 | 3 |
+
+D = mean(vlm child - text child) = **+22** (sd 384, se 86; vlm ahead in 5
+pairs, behind in 6, equal in 9); one-sided sign-flip p = 0.40.
+
+- **Decision.** The rule's "extend once" branch applies literally (D > 0, rule
+  unmet). Not extended: to reach +250 over 40 pairs the next 20 would have to
+  average about +480, more than five standard errors from what these 20 showed.
+  Recorded as a deviation; the design that starts from `vl_gen0` is not run.
+- **Why nothing moved.** Every parent was healthy, so the evidence had no
+  failure to show. The model still named one each time (ordinary seed-to-seed
+  swings read as instability) and made stabilising edits; the text arm made
+  speed-up edits; neither is distinguishable from the other within the scoring
+  noise (the largest pair differences are +930 and -828, each about one
+  standard deviation of a difference between two 10-seed scores).
+- **Dead settings.** `temp_lr` and `weight_decay` do nothing in this XQC code
+  (the temperature is stepped with `actor_lr`; weight decay is masked off
+  weight-normalised layers): three genes that differ from the default only in
+  them score exactly 2,784.3, which is therefore the default's score on seeds
+  0-9 (its 40-seed mean on other seeds is 3,722). Five of the 40 children were
+  such clones. For everything after this test the "regularisation" focus is
+  removed, `temp_lr` is dropped from the "exploration" focus (6 foci), and
+  rule 8b tells the model that the two keys have no effect; rule 12 now says
+  which settings exceed the time limit (4 updates per step with batch 512 or
+  with 1024-wide critic layers did).
+
 ## Idea 2: the same operator where parents fail (continue from the team's population)
 
 Written on 2026-11-14 with 17 of the 20 pairs of the first test in (D = +20,
@@ -153,8 +189,8 @@ Everything else is as above (same operator, focus, budget, model, arms).
 
 ### Check before the runs
 
-One-step test on every valid gene of `vl_pop0`, draw 0 only (10 pairs), same
-templates and foci by parent index, same scoring. Rule, fixed now: **Go** if
+One-step test on every valid gene of `vl_pop0`, draw 0 only (10 pairs), template
+`(i mod 4) + 1` and focus `i mod 6` by parent index, same scoring. Rule, fixed now: **Go** if
 D >= +250 and one-sided sign-flip p <= 0.10. **Extend once** (draw 1) if D > 0
 but the rule is not met. **Stop** if D <= 0, or the rule is still unmet after
 the extension.

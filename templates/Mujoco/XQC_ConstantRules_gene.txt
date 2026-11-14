@@ -9,6 +9,7 @@ Mujoco RL (XQC) hard rules:
 6. Allowed keys for get_architecture_kwargs(): hidden_dims_critic (1-8 ints, each 1-4096), hidden_dims_actor (1-8 ints, each 1-4096), n_critics (must be exactly 2; XQC's target uses two critics), use_batch_norm, use_weight_norm, use_layer_norm, pre_activation_bn, normalize_last_layer, skip_connections (all True/False).
 7. Allowed keys for get_xqc_kwargs(): actor_lr, critic_lr, temp_lr (floats 1e-6 to 1e-2), lr_end (float 1e-7 to 1e-2), tau (float 1e-4 to 1.0), policy_delay (int 1-10), init_temperature (float 1e-4 to 10), weight_decay (float 0-1), batch_size (int 16-2048), updates_per_step (int 1-4).
 8. Any other key, or a value outside its range, makes the gene invalid. Keys may be omitted to use the XQC default.
+8b. Two keys have no effect in this code: temp_lr (the temperature is stepped with actor_lr) and weight_decay while use_weight_norm is True. A gene that differs from the shown one only in them trains to exactly the same result, so do not spend the mutation on them.
 9. <ENV_ID> observations have 17 features and actions have 6 dimensions; the agent builds the input and output layers itself.
 9b. <ROBOT_TASK_NOTE>
 10. Do not leave ellipses, placeholders, TODOs, comments in place of values, or markdown inside the Python code.

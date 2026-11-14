@@ -34,12 +34,15 @@ MUTATION_FOCI = (
     ("network_size", "the network size: hidden_dims_critic and hidden_dims_actor (width and depth)"),
     ("network_structure", "the networks' normalisation and structure: use_batch_norm, use_weight_norm, "
                           "use_layer_norm, pre_activation_bn, normalize_last_layer, skip_connections"),
-    ("learning_rates", "the learning rates and their schedule: actor_lr, critic_lr, temp_lr, lr_end"),
+    ("learning_rates", "the learning rates and their schedule: actor_lr, critic_lr, lr_end"),
     ("update_rules", "the target and policy updates: tau, policy_delay"),
-    ("exploration", "exploration: init_temperature and temp_lr"),
+    ("exploration", "exploration: init_temperature"),
     ("replay", "the replay ratio and batch: updates_per_step, batch_size"),
-    ("regularisation", "regularisation: weight_decay"),
 )
+# No focus for weight_decay or temp_lr: in this XQC code they change nothing
+# (xqc_learner.py steps the temperature with actor_lr, and weight decay is
+# masked off weight-normalised layers). The first one-step test trained five
+# children that were clones of their parent because of them (VLMLOOP.md).
 FOCUS_SENTENCE = ("Focus of this mutation, drawn at random: {}. Make your change there, unless evidence shown "
                   "above about how this gene trains and moves points to a different cause of its limits; "
                   "without such evidence, stay with the focus.")

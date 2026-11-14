@@ -8,7 +8,7 @@
 #       sbatch --export=ALL scripts/multiaux/onestep.sbatch
 #
 # Draw d of parent i (parents sorted by id) uses stock template ((i + 2 d) mod 4) + 1
-# and focus number (i + 3 d) mod 7 (MUTATION_FOCI of src/llm_mutation.py) in both arms. Child ids: os<T|V><i, 2 digits>d<d>. Everything goes to
+# and focus number (i + 3 d) mod 6 (MUTATION_FOCI of src/llm_mutation.py) in both arms. Child ids: os<T|V><i, 2 digits>d<d>. Everything goes to
 # $MULTIAUX_ROOT/vlmloop/onestep/: children.tsv (arm, parent, draw, template,
 # child, written, eval_id), logs/<child>.log, jobs.txt. Children with the same
 # settings (in any arm) train once: eval_id names the gene that is trained.
@@ -53,8 +53,8 @@ mutate() {  # arm parent index draw
     child=$(printf '%s%s%02dd%d' "$PREFIX" "$letter" "$i" "$d")
     grep -q "$(printf '\t')$child$(printf '\t')" "$TEST/children.tsv" && return 0
     tno=$(( (i + 2 * d) % 4 + 1 ))
-    local foci=(network_size network_structure learning_rates update_rules exploration replay regularisation)
-    local focus="${foci[$(( (i + 3 * d) % 7 ))]}"
+    local foci=(network_size network_structure learning_rates update_rules exploration replay)
+    local focus="${foci[$(( (i + 3 * d) % ${#foci[@]} ))]}"
     tfile="$TEST/templates/$child.txt"
     { cat "templates/Mujoco/XQC/$tno.txt"; echo; cat templates/Mujoco/XQC_ConstantRules_gene.txt; } > "$tfile"
     rm -f "$MODELS/network_$child.py"
