@@ -236,3 +236,76 @@ failing-parent pairs show the predicted effect (vlm child above text child by
 more than 1,500 wherever the text child is not itself a repair) and the
 healthy-parent pairs average within one standard error of zero or above. If D
 < +250, or the failing-parent pairs do not show it, the idea is stopped.
+
+### Result of the check (2026-11-14, 14 of 18 pairs scored): evidence for every parent is stopped
+
+`onestep_analyze.py` on `vlmloop/onestep_pop0` (parents: the 9 valid genes of
+`vl_pop0`, 370 to 5,134; two of them are the same failing configuration, batch
+norm off with layer norm and skip connections on). The four pairs still
+training are named below; the final table is appended when they finish.
+
+| pairs | n | vlm child - text child |
+|---|---|---|
+| failing parents (370), scored so far | 2 | +2,901 and +2,901 (the text children hit the time limit, still flat: 716 and 380 at 87.5k steps) |
+| failing parents, still training | 2 | vlm children scored 3,271 and 4,458; one text child is at 591 after 62.5k steps, the other is itself a repair (its random focus was the network structure) and is at 3,665 |
+| healthy parents | 11 | mean -211 (se 144); vlm ahead by more than 1,500 in none |
+| all | 14 | D = +130 (se 349), sign-flip p 0.36 |
+
+- **Failing parents.** In all four mutations the vlm arm left its random focus,
+  named the cause from the evidence (every seed flat near 370, the walker
+  leaning and falling in the frames, batch norm switched off) and restored
+  batch norm; the two children trained so far score 3,271 and 4,458. The text
+  arm changed what its focus named (temperature, replay ratio, learning
+  rates) and stayed flat, except once when the focus was the network structure.
+- **Healthy parents.** No gain, and a lean toward loss: with the curves in view
+  the model still answers swings and late dips with cautious edits (halving the
+  replay ratio, lower learning rates), and at 100k steps those cost a little.
+  Together with the first test (+22, se 86, 20 pairs) the estimate is about
+  -60 (se 75): nothing, bought with wasted care.
+- **Rule.** By the note above, D >= +250 is not secured and the healthy-parent
+  pairs are more than one standard error below zero: the operator that shows
+  evidence for every parent is **stopped**.
+
+## Idea 3: triage (evidence only for parents that fail)
+
+Decided with 10 of 18 pairs scored, written here with 14.
+
+**Operator.** As before, plus `LLMGE_EVIDENCE_BELOW=2250`: the vlm arm shows
+the evidence only when the parent's score is below 2,250 (the default's
+40-seed mean, 3,722, minus three standard deviations of a 10-seed score, 490).
+For a parent at or above it the vlm arm's request is the text arm's, word for
+word, with no images. So the arms differ only on parents that clearly
+under-perform the default.
+
+**Hypothesis.** On working parents the two arms are now the same operator. On
+failing parents the vlm arm repairs and the text arm mostly cannot, so over a
+run the vlm arm wastes fewer evaluations on genes that do not walk.
+
+**Evidence before the run** (existing results, no new test): the failing-parent
+pairs above are exactly what the triage operator does for failing parents (4
+of 4 repairs written, 3,271 and 4,458 scored, against 1 lucky repair in 4 for
+the text arm); for every other parent the arms are equal by construction. Its
+limits: one failing configuration, twice (the pilot's failing parent, too-wide
+networks stuck standing, was a different failure repaired by a similar
+operator); a parent between about 1,500 and 2,250 has been tested once (same
+child in both arms).
+
+**Runs.** Both arms from generation 0 of `vl_pop0` (archive: three cells, their
+elites 5,134, 4,162 and the failing 370), 8 more generations of 10 offspring:
+
+    export LLMGE_EVIDENCE_REFERENCE=seedref LLMGE_EVIDENCE_BELOW=2250 FROM_RUN=vl_pop0
+    scripts/multiaux/launch_vlmloop.sh text vl_text_t1 2
+    scripts/multiaux/launch_vlmloop.sh vlm  vl_vlm_t1  2
+
+(the text arm ignores both variables; they are set so the run identities match).
+
+**Read-out, fixed now.** (1) Offspring: mean fitness of the offspring that
+trained, generations 1-8, and the share of offspring scoring at least 3,000.
+(2) Final archive on the loop's numbers: mean fitness of the elites, QD score,
+cells, best, mean of the top 5. (3) The top 5 elites of each arm retrained on
+seeds 100-109. Expected, said in advance: the vlm arm ahead on (1) and on the
+archive's mean; best and top 5 within scoring noise of each other, because on
+working parents the arms are the same operator and the scoring noise (sd about
+490) is larger than the differences between working genes. Each item is
+reported with its number; "ends ahead" is claimed only for the items where it
+holds.
