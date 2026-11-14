@@ -66,10 +66,12 @@ def reference_run():
     """(gene id, curves, score) of LLMGE_EVIDENCE_REFERENCE, or None.
 
     LLMGE_EVIDENCE_REFERENCE names a gene trained like every gene of the run
-    (same seeds and budget), normally the unmodified seed gene. Its seeds are
-    then drawn in grey behind the parent's, so the model can tell what an
-    ordinary gene's curves look like: seeds of the default configuration also
-    swing between evaluations.
+    (same budget), normally the unmodified seed gene. Its seeds are then drawn
+    in grey behind the parent's, so the model can tell what an ordinary gene's
+    curves look like: seeds of the default configuration also swing between
+    evaluations. The thick reference line stays DEFAULT_REFERENCE, the mean of
+    40 seeds: ten seeds are too few to fix the default's level (sd of a
+    10-seed score is about 490).
     """
     name = os.environ.get("LLMGE_EVIDENCE_REFERENCE", "").strip()
     if not name:
@@ -114,9 +116,9 @@ def build(gene_id, run_dir=None):
     if reference and reference[0] != gene_id:
         plot_line = ("Image 1 is a plot of the evaluation return during that training: one thin coloured line "
                      "per seed and their mean in black. Behind them, in grey, is the unmodified default XQC "
-                     f"configuration trained on the same seeds (thin dashed lines, mean thick dashed; its score "
-                     f"is {reference[2]:,.0f}). Single seeds of the default also swing between evaluations: "
-                     "judge this gene against the grey lines, not against a smooth curve.")
+                     f"configuration: {len(reference[1])} single seeds (thin dashed lines) and its mean over 40 "
+                     "seeds (thick dashed). Single seeds of the default also swing between evaluations: judge "
+                     "this gene against the grey lines, not against a smooth curve.")
     else:
         reference = None
         plot_line = ("Image 1 is a plot of the evaluation return during that training: one thin line per seed, "

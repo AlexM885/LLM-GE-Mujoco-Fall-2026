@@ -119,21 +119,16 @@ def draw_curves(evidence, path):
     reference_curves = {int(seed): points for seed, points in (evidence.get("reference_curves") or {}).items()}
     reference = sorted((int(s), v) for s, v in (evidence.get("reference") or {}).items()
                        if int(s) <= max(steps))
-    if reference_curves:
-        # The default configuration on the same seeds: every seed, then their mean.
-        ref_steps = sorted({step for points in reference_curves.values() for step, _ in points})
-        for seed, points in sorted(reference_curves.items()):
-            ax.plot([p[0] for p in points], [p[1] for p in points], color="grey", lw=0.8, ls="--", alpha=0.6,
-                    zorder=1, label="default XQC configuration, one seed" if seed == min(reference_curves) else None)
-        ref_mean = []
-        for step in ref_steps:
-            values = [ret for points in reference_curves.values() for s, ret in points if s == step]
-            ref_mean.append(sum(values) / len(values))
-        ax.plot(ref_steps, ref_mean, color="grey", lw=2.6, ls="--", zorder=2,
-                label="default XQC configuration, mean")
-    elif reference:
-        ax.plot([0] + [s for s, _ in reference], [0] + [v for _, v in reference], color="grey", lw=2.0,
-                ls="--", label="default XQC configuration (reference)")
+    # Single seeds of the default configuration, to show how much an ordinary
+    # gene's seeds swing; its level is the fixed many-seed mean.
+    for seed, points in sorted(reference_curves.items()):
+        ax.plot([p[0] for p in points], [p[1] for p in points], color="grey", lw=0.8, ls="--", alpha=0.6,
+                zorder=1, label="default XQC configuration, one seed" if seed == min(reference_curves) else None)
+    if reference:
+        ax.plot([0] + [s for s, _ in reference], [0] + [v for _, v in reference], color="grey",
+                lw=2.6 if reference_curves else 2.0, ls="--", zorder=2,
+                label="default XQC configuration, mean of 40 seeds" if reference_curves
+                else "default XQC configuration (reference)")
     top = max([6500.0] + [ret for points in curves.values() for _, ret in points]) * 1.05
     ax.set_ylim(-200, top)
     ax.set_xlim(0, max(steps))
