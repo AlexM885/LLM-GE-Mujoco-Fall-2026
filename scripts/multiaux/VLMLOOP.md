@@ -119,3 +119,58 @@ Read-out, fixed now:
 
 "Ends ahead" = the vlm arm is higher on 3 and on 1. One pair of runs: a lead is
 reported with its size and the seed-to-seed spread, not as a significance claim.
+
+## Idea 2: the same operator where parents fail (continue from the team's population)
+
+Written on 2026-11-14 with 17 of the 20 pairs of the first test in (D = +20,
+se 101: no effect), before any child of the population below had been written.
+
+What the first test showed about why: generation 0 made by Claude from the seed
+gene holds only healthy genes (2,784 to 3,981), so the evidence had no failure
+to find. In every prompt the model read the ordinary seed-to-seed swings of the
+curves as instability and answered with stabilising edits (lower learning
+rates, slower targets, larger batches), where the text arm made speed-up edits;
+the children differ by less than the scoring noise (a 10-seed score has sd
+about 490). The hypothesis says evidence pays where parents fail, and the
+pilot's gain came from a failing parent. Two changes follow:
+
+1. **Starting population from the team's own LLM-GE runs.** 10 genes drawn
+   with a seeded generator, without looking at returns, from the 195 Walker2d
+   genes those runs saved (`make_pop0.py`, seed 20261113), fed to a controller
+   as its generation 0 (`spool_canned.py`) and trained at this loop's budget:
+   run `vl_pop0`. In that population 29% of genes scored below 1,500 after
+   100k steps (one seed) and a gene differs from the seed in a median of 6
+   settings: this is what an LLM-GE archive looks like after a while, and it
+   is where a blind operator has no way to know what is wrong.
+2. **A calibrated plot** (`LLMGE_EVIDENCE_REFERENCE=seedref`, set in both
+   arms): behind the parent's curves, ten single seeds of the unmodified
+   default configuration (run `seedref`) as thin grey lines, the default's
+   40-seed mean as before, and the sentence "Single seeds of the default also
+   swing between evaluations: judge this gene against the grey lines, not
+   against a smooth curve."
+
+Everything else is as above (same operator, focus, budget, model, arms).
+
+### Check before the runs
+
+One-step test on every valid gene of `vl_pop0`, draw 0 only (10 pairs), same
+templates and foci by parent index, same scoring. Rule, fixed now: **Go** if
+D >= +250 and one-sided sign-flip p <= 0.10. **Extend once** (draw 1) if D > 0
+but the rule is not met. **Stop** if D <= 0, or the rule is still unmet after
+the extension.
+
+### Runs and read-out
+
+    FROM_RUN=vl_pop0 LLMGE_EVIDENCE_REFERENCE=seedref scripts/multiaux/launch_vlmloop.sh text vl_text_p1 2
+    FROM_RUN=vl_pop0 LLMGE_EVIDENCE_REFERENCE=seedref scripts/multiaux/launch_vlmloop.sh vlm  vl_vlm_p1  2
+
+8 generations after generation 0. Read-out as in step 2 above, with two
+additions: the mean fitness of the final archive's elites, and the share of
+offspring that score at least 3,000. What to expect, said in advance: the arms
+should differ most in offspring quality (item 1) and in the archive's mean,
+because the vlm arm should turn failing parents into working children; the
+best gene and the top 5 are limited by scoring noise in both arms (differences
+between working configurations are a few hundred, the noise of one score is
+about 490), so those may be close. "Ends ahead" is claimed per item, each with
+its number; a lead in offspring quality with the top 5 not behind on fresh
+seeds is the minimum I will call ahead.
