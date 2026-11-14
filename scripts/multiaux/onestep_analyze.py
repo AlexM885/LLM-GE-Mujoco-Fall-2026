@@ -111,6 +111,14 @@ def main():
     print("\nper parent (mean over draws): " + "; ".join(
         f"{p[-6:]} {sum(d for q, _, d in pairs if q == p) / max(1, sum(1 for q, _, _ in pairs if q == p)):+.0f}"
         for p in parents if any(q == p for q, _, _ in pairs)))
+    for label, keep in (("failing parents (below 1,500)", lambda q: pfit[q] < 1500),
+                        ("healthy parents", lambda q: pfit[q] >= 1500)):
+        sub = [d for q, _, d in pairs if keep(q)]
+        if sub:
+            m = sum(sub) / len(sub)
+            sd_sub = (sum((d - m) ** 2 for d in sub) / (len(sub) - 1)) ** 0.5 if len(sub) > 1 else float("nan")
+            print(f"  {label}: {len(sub)} pairs, mean vlm - text {m:+.0f} (se {sd_sub / len(sub) ** 0.5:.0f}), "
+                  f"vlm ahead by more than 1,500 in {sum(d > 1500 for d in sub)}")
     rule = "GO" if (mean >= 250 and p <= 0.10 and not pending) else ("EXTEND or wait" if mean > 0 else "STOP")
     print(f"\ndecision rule (VLMLOOP.md): D >= +250 and p <= 0.10 -> {rule}")
 
