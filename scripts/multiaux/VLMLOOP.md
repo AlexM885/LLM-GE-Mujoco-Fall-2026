@@ -210,3 +210,29 @@ between working configurations are a few hundred, the noise of one score is
 about 490), so those may be close. "Ends ahead" is claimed per item, each with
 its number; a lead in offspring quality with the top 5 not behind on fresh
 seeds is the minimum I will call ahead.
+
+### Note on the rule, added while the check was training (2026-11-14)
+
+Written with 4 of 18 pairs scored (two the same gene in both arms, two healthy
+parents at -284 and -825) and none of the four failing-parent pairs scored.
+What I can already see of those: the vlm child that restores batch norm
+(`opV04d0`, the vlm child of three of the four pairs) scored 3,271 against its
+parent's 370; the text children of draw 0 are flat near 400 at 50-60k steps;
+the text child of one draw-1 pair also restores batch norm (its random focus
+was the network structure).
+
+The sign-flip test was a poor choice for this hypothesis. If the effect sits in
+the failing parents, as the hypothesis says, there are at most 4 such pairs
+among 18 and the rest are noise of about +-650 each: the test then returns p
+between roughly 0.03 and 0.12 even when every failing-parent pair is +2,900,
+because it only asks how often random signs do as well. So the p clause can
+miss by chance on the 14 noise pairs.
+
+Handling, fixed before those pairs are scored: the read-out reports D and p as
+planned, and separately the failing-parent pairs (parent below 1,500) and the
+healthy-parent pairs. If D >= +250 but p > 0.10 after both draws, the gate is
+reported as **not met on p**, and the runs are still launched provided the
+failing-parent pairs show the predicted effect (vlm child above text child by
+more than 1,500 wherever the text child is not itself a repair) and the
+healthy-parent pairs average within one standard error of zero or above. If D
+< +250, or the failing-parent pairs do not show it, the idea is stopped.
