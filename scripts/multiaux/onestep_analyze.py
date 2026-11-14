@@ -6,7 +6,8 @@
 TEST_DIR (default $MULTIAUX_ROOT/vlmloop/onestep) holds children.tsv and
 evals.tsv (onestep.sbatch); RESULTS_DIR (default sota/XQC/llmge/results) the
 <gene>_results.csv files. Fitness = mean_reward. A child that was not written
-or did not train is scored as its parent. D = mean over (parent, draw) pairs of
+or did not train (a failed results row, or its id in TEST_DIR/failed.txt for a job
+that hit the time limit) is scored as its parent. D = mean over (parent, draw) pairs of
 vlm child - text child; one-sided exact sign-flip p. Standard library only.
 """
 import csv
@@ -48,6 +49,9 @@ def main():
     test = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, "vlmloop", "onestep")
     results = sys.argv[2] if len(sys.argv) > 2 else "sota/XQC/llmge/results"
     evals = dict(line.rstrip("\n").split("\t") for line in open(os.path.join(test, "evals.tsv")) if line.strip())
+    # Genes whose job ended without a results file (Slurm time limit), one id per line.
+    failed_path = os.path.join(test, "failed.txt")
+    failed = set(open(failed_path).read().split()) if os.path.exists(failed_path) else set()
     children = {}
     for line in open(os.path.join(test, "children.tsv")):
         if line.strip():
@@ -70,6 +74,8 @@ def main():
                 child, written, tno = children[(parent, draw, arm)]
                 eval_id = evals.get(child, "")
                 value = fitness(results, eval_id) if written and eval_id else float("nan")
+                if value is None and eval_id in failed:
+                    value = float("nan")
                 if value is None:
                     fit[arm], label[arm] = None, f"{child} pending"
                 elif value != value:  # not written, or failed to train: the loop keeps the parent

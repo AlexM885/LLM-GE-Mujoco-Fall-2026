@@ -13,4 +13,4 @@ Mujoco RL (XQC) hard rules:
 9b. <ROBOT_TASK_NOTE>
 10. Do not leave ellipses, placeholders, TODOs, comments in place of values, or markdown inside the Python code.
 11. The new gene is trained from scratch for <TIMESTEPS> environment steps on <NUM_SEEDS> random seeds. Its score is the mean evaluation return of the <NUM_SEEDS> trained policies at the end of that training.
-12. One gene trains on one GPU under a time limit of about 2.5 times what the default settings need. Training time grows with updates_per_step, batch_size and network width; a gene that exceeds the limit gets no score.
+12. One gene trains on one GPU under a time limit of about 2.5 times what the default settings need. Training time grows with updates_per_step, batch_size and network width; a gene that exceeds the limit gets no score. As a guide: updates_per_step=4 with the default batch size and widths takes about 1.8 times as long as the default and fits; updates_per_step=4 together with batch_size=512, or with 1024-wide critic layers, does not.
