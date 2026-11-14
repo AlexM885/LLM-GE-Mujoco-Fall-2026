@@ -9,9 +9,10 @@ fitness, cell) and the genes' results files. The archive is rebuilt from the
 log: a cell's elite is its best valid gene so far. Per run:
 
 1. offspring quality per generation (genes evaluated, trained, mean / median /
-   best fitness of those that trained) and over generations 1..last;
-2. the archive after the last generation: cells, QD score, best, mean of the
-   top N elites;
+   best fitness of those that trained) and over generations 1..last, with the
+   share scoring at least 3,000 and the number below 1,500;
+2. the archive after the last generation: cells, mean elite, QD score, best,
+   mean of the top N elites;
 3. if results for <gene id><suffix> exist (the top elites retrained on fresh
    seeds, gene_eval.sbatch with SEED=100), the top N on those numbers.
 
@@ -87,7 +88,12 @@ def main():
         top = sorted(elites.values(), key=lambda e: -e["fitness"])[:args.top]
         print(f"offspring of generations 1..{generations[-1]}: {len(offspring)} trained, "
               + (f"mean {statistics.mean(offspring):.0f}, median {statistics.median(offspring):.0f}, "
-                 f"sd {statistics.pstdev(offspring):.0f}" if offspring else "none"))
+                 f"sd {statistics.pstdev(offspring):.0f}; at least 3,000: {sum(f >= 3000 for f in offspring)} "
+                 f"({100 * sum(f >= 3000 for f in offspring) / len(offspring):.0f}%), below 1,500: "
+                 f"{sum(f < 1500 for f in offspring)}" if offspring else "none"))
+        elite_fit = [e["fitness"] for e in elites.values()]
+        print(f"final archive: {len(elite_fit)} cells, mean elite {statistics.mean(elite_fit):.0f}, "
+              f"QD score {sum(elite_fit):.0f}, elites below 1,500: {sum(f < 1500 for f in elite_fit)}")
         print(f"top {args.top} elites: " + ", ".join(f"{e['gene'][-6:]} {e['fitness']:.0f} (gen {e['generation']})" for e in top))
         fresh = [(e, result(args.results, e["gene"] + args.reeval_suffix)) for e in top]
         have = [(e, v) for e, v in fresh if v is not None]
@@ -96,13 +102,15 @@ def main():
                   + ", ".join(f"{e['gene'][-6:]} {v:.0f}" for e, v in have)
                   + f"; mean {statistics.mean(v for _, v in have):.0f}")
         summary[name] = {"offspring_mean": statistics.mean(offspring) if offspring else None,
+                         "mean_elite": statistics.mean(elite_fit), "qd": sum(elite_fit),
                          "top_mean": statistics.mean(e["fitness"] for e in top) if top else None,
                          "best": max((e["fitness"] for e in top), default=None),
                          "fresh_mean": statistics.mean(v for _, v in have) if len(have) == len(top) and have else None,
                          "top": [e["gene"] for e in top]}
     print("\nsummary")
     for name, s in summary.items():
-        print(f"  {name}: offspring mean {s['offspring_mean'] and round(s['offspring_mean'])}, archive best "
+        print(f"  {name}: offspring mean {s['offspring_mean'] and round(s['offspring_mean'])}, mean elite "
+              f"{round(s['mean_elite'])}, QD {round(s['qd'])}, archive best "
               f"{s['best'] and round(s['best'])}, top-{args.top} mean {s['top_mean'] and round(s['top_mean'])}, "
               f"top-{args.top} on fresh seeds {s['fresh_mean'] and round(s['fresh_mean'])}; top genes: {' '.join(s['top'])}")
 
