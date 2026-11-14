@@ -312,6 +312,10 @@ GENE_JOB_TIME = os.getenv("LLMGE_GENE_TIME", "")
 #: "nvidia-gpu": e.g. "HX00" keeps genes on the H100/H200 nodes, where a
 #: 10-seed XQC gene trains 2 to 4 times faster than on the V100 nodes.
 GENE_JOB_CONSTRAINT = os.getenv("LLMGE_GENE_CONSTRAINT", "")
+#: CPU cores of every gene job (sbatch -c), overriding the template's 12. A
+#: 10-seed XQC gene trains as fast on 4 cores, and 4-core jobs fit on GPU nodes
+#: whose other cores are taken (a V100 node has 24 cores for 2 GPUs).
+GENE_JOB_CPUS = os.getenv("LLMGE_GENE_CPUS", "")
 """
 MAP-Elites Constants
 """

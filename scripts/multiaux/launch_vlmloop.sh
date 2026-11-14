@@ -35,6 +35,7 @@
 #   LLMGE_EVIDENCE_REFERENCE (empty: gene id whose seeds are the grey lines of the evidence plot)
 # Not part of the identity: LLMGE_GENE_TIME (2:30:00), LLMGE_GENE_CONSTRAINT (sbatch -C of the
 # gene jobs, e.g. HX00 for the H100/H200 nodes; unset: the template's nvidia-gpu),
+# LLMGE_GENE_CPUS (4: cores per gene job; the template asks for 12, which a 10-seed gene does not need),
 # LLMGE_EXCLUDE_NODES, DRY_RUN=1.
 # Progress: scripts/multiaux/axes_status.sh RUN_NAME.
 set -euo pipefail
@@ -76,6 +77,7 @@ export LLMGE_MUTATION_SCOPE=gene LLMGE_MUTATION_EVIDENCE="$EVIDENCE" LLMGE_GENE_
 # Gene id whose seeds are drawn in grey in the evidence plot (src/mutation_evidence.py); empty = none.
 export LLMGE_EVIDENCE_REFERENCE="${LLMGE_EVIDENCE_REFERENCE:-}"
 export LLMGE_GENE_TIME="${LLMGE_GENE_TIME:-2:30:00}"
+export LLMGE_GENE_CPUS="${LLMGE_GENE_CPUS:-4}"
 IDENTITY_KEYS=(LLMGE_MAP_DESCRIPTORS LLMGE_MAP_BINS LLMGE_POP_SIZE MUJOCO_TOTAL_TIMESTEPS
                XQC_EVAL_TIMESTEPS XQC_EVAL_SEEDS XQC_GENE_EVAL_INTERVAL MUJOCO_EVAL_EPISODES
                USE_LLM_EMITTERS LLMGE_FIX_CROSSOVER LLMGE_MIGRATION_GEN LLMGE_ROBOT LLMGE_SEED
