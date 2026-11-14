@@ -266,6 +266,24 @@ training are named below; the final table is appended when they finish.
   pairs are more than one standard error below zero: the operator that shows
   evidence for every parent is **stopped**.
 
+**Final table (all 18 pairs).** D = **+229** (sd 1,464, se 345; vlm ahead in 5
+pairs, behind in 8, equal in 5), one-sided sign-flip p = 0.26. Children scored
+as their parent after hitting the time limit: text 3, vlm 1.
+
+| pairs | n | vlm child - text child |
+|---|---|---|
+| failing parents (370) | 4 | +2,901, +2,901, +3,763 and -1,661; mean +1,976 (se 1,229) |
+| healthy parents | 14 | mean -270 (se 120); 5 pairs are the same gene in both arms |
+
+The four vlm children of failing parents are two repairs, scoring 3,271 (used
+in three pairs) and 4,458. The text children: two hit the time limit still
+flat, one scored 696, and the one whose focus happened to be the network
+structure also restored batch norm and scored 4,932, above the vlm child of
+that pair (-1,661). On healthy parents the evidence cost about a quarter of a
+standard deviation of a score, more than two standard errors from zero in this
+test; with the first test's 20 pairs the pooled estimate is about -100 (se 70).
+The stop for "evidence for every parent" stands.
+
 ## Idea 3: triage (evidence only for parents that fail)
 
 Decided with 10 of 18 pairs scored, written here with 14.
@@ -283,8 +301,8 @@ run the vlm arm wastes fewer evaluations on genes that do not walk.
 
 **Evidence before the run** (existing results, no new test): the failing-parent
 pairs above are exactly what the triage operator does for failing parents (4
-of 4 repairs written, 3,271 and 4,458 scored, against 1 lucky repair in 4 for
-the text arm); for every other parent the arms are equal by construction. Its
+of 4 repairs written, scoring 3,271 and 4,458, against 1 lucky repair in 4 for
+the text arm, which scored 4,932); for every other parent the arms are equal by construction. Its
 limits: one failing configuration, twice (the pilot's failing parent, too-wide
 networks stuck standing, was a different failure repaired by a similar
 operator); a parent between about 1,500 and 2,250 has been tested once (same
