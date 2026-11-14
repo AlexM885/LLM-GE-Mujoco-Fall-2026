@@ -87,6 +87,7 @@ MOME_OBJECTIVES = globals().get("MOME_OBJECTIVES", [])
 MOME_FRONT_SIZE = globals().get("MOME_FRONT_SIZE", 4)
 MOME_REFERENCE_POINT = globals().get("MOME_REFERENCE_POINT", None)
 GENE_JOB_TIME = globals().get("GENE_JOB_TIME", "")
+GENE_JOB_CONSTRAINT = globals().get("GENE_JOB_CONSTRAINT", "")
 # Crossover jobs run src/llm_crossover_fixed.py (Aayush's chunk-index fix: the original
 # writes the LLM's answer one chunk early, over the ALGO header of XQC genes, so 31 of 33
 # crossover children of xqc_island_run2 were invalid). LLMGE_FIX_CROSSOVER=0 restores it.
@@ -535,6 +536,8 @@ def submit_run(gene_id):
         local_output = None
         # Command-line options override the script's #SBATCH lines.
         time_opt = ['-t', GENE_JOB_TIME] if GENE_JOB_TIME and not LOCAL else []
+        if GENE_JOB_CONSTRAINT and not LOCAL:
+            time_opt += ['-C', GENE_JOB_CONSTRAINT]
         result = subprocess.run([RUN_COMMAND, *time_opt, file_path], capture_output=True, text=True)
         if LOCAL:
             local_output = result.stdout.strip() + '\n' + result.stderr.strip()

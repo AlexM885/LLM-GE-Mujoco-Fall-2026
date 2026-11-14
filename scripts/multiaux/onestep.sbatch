@@ -114,7 +114,8 @@ while read -r gene; do
     grep -q " $gene\$" "$TEST/jobs.txt" && continue
     [ -f "sota/XQC/llmge/results/${gene}_results.csv" ] && continue
     id=$(GENE_ID="$gene" TIMESTEPS="$XQC_EVAL_TIMESTEPS" NUM_SEEDS="$XQC_EVAL_SEEDS" \
-         sbatch --parsable --export=ALL -t "${LLMGE_GENE_TIME:-2:30:00}" scripts/multiaux/gene_eval.sbatch) \
+         sbatch --parsable --export=ALL -t "${LLMGE_GENE_TIME:-2:30:00}" \
+                ${LLMGE_GENE_CONSTRAINT:+-C "$LLMGE_GENE_CONSTRAINT"} scripts/multiaux/gene_eval.sbatch) \
         && echo "$id $gene" >> "$TEST/jobs.txt" || echo "[onestep] sbatch failed for $gene"
     sleep 1
 done < "$TEST/to_train.txt"

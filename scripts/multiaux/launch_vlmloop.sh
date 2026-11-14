@@ -33,7 +33,9 @@
 #   XQC_GENE_EVAL_INTERVAL (12500: points of the learning curves)
 #   USE_LLM_EMITTERS (0)  LLMGE_FIX_CROSSOVER (1)  MUJOCO_TOTAL_TIMESTEPS (0)
 #   LLMGE_EVIDENCE_REFERENCE (empty: gene id whose seeds are the grey lines of the evidence plot)
-# Not part of the identity: LLMGE_GENE_TIME (2:30:00), LLMGE_EXCLUDE_NODES, DRY_RUN=1.
+# Not part of the identity: LLMGE_GENE_TIME (2:30:00), LLMGE_GENE_CONSTRAINT (sbatch -C of the
+# gene jobs, e.g. HX00 for the H100/H200 nodes; unset: the template's nvidia-gpu),
+# LLMGE_EXCLUDE_NODES, DRY_RUN=1.
 # Progress: scripts/multiaux/axes_status.sh RUN_NAME.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -122,7 +124,7 @@ fi
 
 echo "[vlmloop] arm $ARM, run $RUN_NAME: $N_CONTROLLER controller job(s), generations 0..$((LLMGE_NUM_GENERATIONS - 1))${FROM_RUN:+, generation 0 from $FROM_RUN}"
 echo "$IDENTITY" | sed 's/^/[vlmloop]   /'
-echo "[vlmloop]   LLMGE_NUM_GENERATIONS=$LLMGE_NUM_GENERATIONS LLMGE_GENE_TIME=$LLMGE_GENE_TIME (not part of the identity)"
+echo "[vlmloop]   LLMGE_NUM_GENERATIONS=$LLMGE_NUM_GENERATIONS LLMGE_GENE_TIME=$LLMGE_GENE_TIME LLMGE_GENE_CONSTRAINT=${LLMGE_GENE_CONSTRAINT:-} (not part of the identity)"
 if [ "${DRY_RUN:-0}" = 1 ]; then
     echo "[vlmloop] DRY RUN: nothing written, nothing submitted"
     exit 0
@@ -144,7 +146,8 @@ if [ ! -f "$ENV_FILE" ]; then
     } > "$ENV_FILE.tmp" && mv "$ENV_FILE.tmp" "$ENV_FILE"
 fi
 echo "# launch $(date '+%F %T') commit $(git -C "$MULTIAUX_REPO" rev-parse HEAD) controllers=$N_CONTROLLER" \
-     "controller_time=${CTIME:-default} LLMGE_NUM_GENERATIONS=$LLMGE_NUM_GENERATIONS LLMGE_GENE_TIME=$LLMGE_GENE_TIME" >> "$ENV_FILE"
+     "controller_time=${CTIME:-default} LLMGE_NUM_GENERATIONS=$LLMGE_NUM_GENERATIONS LLMGE_GENE_TIME=$LLMGE_GENE_TIME" \
+     "LLMGE_GENE_CONSTRAINT=${LLMGE_GENE_CONSTRAINT:-}" >> "$ENV_FILE"
 
 OUT=$(mktemp)
 trap 'rm -f "$OUT"' EXIT

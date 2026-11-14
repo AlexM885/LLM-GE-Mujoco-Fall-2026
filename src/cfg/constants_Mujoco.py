@@ -308,6 +308,10 @@ migration_gen = int(os.getenv("LLMGE_MIGRATION_GEN", "5"))
 #: Slurm time limit of each gene's evaluation job, passed as sbatch -t (overrides the
 #: "#SBATCH -t" line of slurm_config.yaml python_bash_script). Empty = keep the yaml's.
 GENE_JOB_TIME = os.getenv("LLMGE_GENE_TIME", "")
+#: Slurm constraint of every gene job (sbatch -C), overriding the job template's
+#: "nvidia-gpu": e.g. "HX00" keeps genes on the H100/H200 nodes, where a
+#: 10-seed XQC gene trains 2 to 4 times faster than on the V100 nodes.
+GENE_JOB_CONSTRAINT = os.getenv("LLMGE_GENE_CONSTRAINT", "")
 """
 MAP-Elites Constants
 """
