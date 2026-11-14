@@ -299,6 +299,20 @@ elites 5,134, 4,162 and the failing 370), 8 more generations of 10 offspring:
 
 (the text arm ignores both variables; they are set so the run identities match).
 
+**Mutation-only, in both arms** (`LLMGE_CROSSOVER_PROB=0`). The runs were
+first launched with the team's crossover (p 0.35) as `vl_text_t1` /
+`vl_vlm_t1` and stopped within minutes, in generation 1, before any gene had
+trained: the loop applies crossover first and mutation second, so most
+mutations took an untrained crossover child as their input, which has no
+rollout to show; the vlm arm sent no image in the whole generation. Without
+crossover every new gene is a mutation of a trained archive elite, which is
+the case the one-step tests measured. The stopped runs' directories are kept
+as `*_aborted`; the relaunched runs are `vl_text_m1` / `vl_vlm_m1`:
+
+    export LLMGE_EVIDENCE_REFERENCE=seedref LLMGE_EVIDENCE_BELOW=2250 FROM_RUN=vl_pop0 LLMGE_CROSSOVER_PROB=0
+    scripts/multiaux/launch_vlmloop.sh text vl_text_m1 2
+    scripts/multiaux/launch_vlmloop.sh vlm  vl_vlm_m1  2
+
 **Read-out, fixed now.** (1) Offspring: mean fitness of the offspring that
 trained, generations 1-8, and the share of offspring scoring at least 3,000.
 (2) Final archive on the loop's numbers: mean fitness of the elites, QD score,

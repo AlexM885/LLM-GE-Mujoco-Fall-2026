@@ -296,7 +296,10 @@ PROB_EOT = 0.0  # Disable EoT for initial RL runs (needs prior elite genes)
 num_generations = int(os.getenv("LLMGE_NUM_GENERATIONS", "30"))  # Number of generations
 start_population_size = int(os.getenv("LLMGE_POP_SIZE", "32"))  # Starting population size
 population_size = int(os.getenv("LLMGE_POP_SIZE", "32"))  # Population size each generation
-crossover_probability = 0.35  # Probability of mating two individuals
+#: LLMGE_CROSSOVER_PROB overrides it for one run (0 = mutation-only: every new gene is then a
+#: mutation of a trained parent, which is what the evidence of LLMGE_MUTATION_EVIDENCE needs;
+#: a mutation applied to a fresh crossover child has no rollout to show).
+crossover_probability = float(os.getenv("LLMGE_CROSSOVER_PROB", "0.35"))  # Probability of mating two individuals
 mutation_probability = 0.8  # Probability of mutating an individual
 num_elites = 8
 hof_size = 100
