@@ -29,6 +29,7 @@ to the LLM and evaluation jobs, so every process of a run agrees.
     MUTATION_EVIDENCE      LLMGE_MUTATION_EVIDENCE     "none" | "vlm": the mutation prompt carries the parent's
                                                        learning curves and rollout frames (scripts/multiaux/VLMLOOP.md)
     GENE_CAPTURE           LLMGE_GENE_CAPTURE          on | off: every XQC gene job films its best and worst seed
+    (src/mutation_evidence.py) LLMGE_EVIDENCE_REFERENCE  gene id whose seeds are drawn in grey in the evidence plot
 
 On/off variables accept 1/0, true/false, yes/no, on/off.
 

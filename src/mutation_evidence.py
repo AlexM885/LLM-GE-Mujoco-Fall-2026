@@ -62,6 +62,29 @@ def _episode_sentence(clip):
     return f"this episode ran the full {clip['episode_steps']} steps; the frames show {shown}"
 
 
+def reference_run():
+    """(gene id, curves, score) of LLMGE_EVIDENCE_REFERENCE, or None.
+
+    LLMGE_EVIDENCE_REFERENCE names a gene trained like every gene of the run
+    (same seeds and budget), normally the unmodified seed gene. Its seeds are
+    then drawn in grey behind the parent's, so the model can tell what an
+    ordinary gene's curves look like: seeds of the default configuration also
+    swing between evaluations.
+    """
+    name = os.environ.get("LLMGE_EVIDENCE_REFERENCE", "").strip()
+    if not name:
+        return None
+    run_dir = gene_run_dir(name)
+    try:
+        curves = read_curves(os.path.join(run_dir, "eval.csv"))
+        with open(os.path.join(run_dir, "descriptors.json")) as f:
+            per_seed = json.load(f)["mean_return_per_seed"]
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"LLMGE_EVIDENCE_REFERENCE={name}: unusable ({exc!r}); falling back to the fixed mean", flush=True)
+        return None
+    return name, curves, sum(per_seed) / len(per_seed)
+
+
 def build(gene_id, run_dir=None):
     """Evidence for ``gene_id``, or None (with the reason printed) if it has none."""
     run_dir = run_dir or gene_run_dir(gene_id)
@@ -87,13 +110,23 @@ def build(gene_id, run_dir=None):
         return None
 
     stride_ms = round(capture["clip"]["stride"] * capture.get("dt", 0.008) * 1000)
+    reference = reference_run()
+    if reference and reference[0] != gene_id:
+        plot_line = ("Image 1 is a plot of the evaluation return during that training: one thin coloured line "
+                     "per seed and their mean in black. Behind them, in grey, is the unmodified default XQC "
+                     f"configuration trained on the same seeds (thin dashed lines, mean thick dashed; its score "
+                     f"is {reference[2]:,.0f}). Single seeds of the default also swing between evaluations: "
+                     "judge this gene against the grey lines, not against a smooth curve.")
+    else:
+        reference = None
+        plot_line = ("Image 1 is a plot of the evaluation return during that training: one thin line per seed, "
+                     "their mean in black, and as a dashed grey line the mean of the unmodified default XQC "
+                     "configuration, for reference.")
     lines = [
         f"Evidence about how this gene performs. It was trained from scratch for {capture['timesteps']:,} "
         f"environment steps on {capture['num_seeds']} random seeds; its score (the mean final return over "
         f"the seeds) is {capture['mean_return']:,.0f}.",
-        "Image 1 is a plot of the evaluation return during that training: one thin line per seed, their "
-        "mean in black, and as a dashed grey line the mean of the unmodified default XQC configuration, "
-        "for reference.",
+        plot_line,
     ]
     first = 2
     for clip in clips:
@@ -112,4 +145,7 @@ def build(gene_id, run_dir=None):
                "mean_return": capture["mean_return"], "curves": curves,
                "reference": DEFAULT_REFERENCE.get(capture.get("env"), {}), "clips": clips,
                "n_images": first - 1}
+    if reference:
+        request["reference_curves"] = reference[1]
+        request["reference_gene"] = reference[0]
     return {"request": request, "prompt_block": "\n".join(lines)}
