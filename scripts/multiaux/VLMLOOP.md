@@ -341,3 +341,91 @@ working parents the arms are the same operator and the scoring noise (sd about
 490) is larger than the differences between working genes. Each item is
 reported with its number; "ends ahead" is claimed only for the items where it
 holds.
+
+## Result of the matched runs (2026-11-15)
+
+`vl_text_m1` and `vl_vlm_m1`: same generation 0 (`vl_pop0`), 8 generations each,
+mutation-only, triage at 2,250. Read with `vlmloop_analyze.py`; per-mutation
+outcomes from the sidecar's request log joined to the gene logs. One pair of
+runs: the differences are reported with their size, not as significance claims.
+
+### Read-out
+
+| | text | vlm |
+|---|---|---|
+| **(1) Offspring, generations 1-8** | | |
+| new genes evaluated | 63 | 67 |
+| trained | 52 | 63 |
+| hit the time limit (no score) | 11 | 4 |
+| mean fitness of those that trained | 3,166 (sd 1,474) | **3,670** (sd 599) |
+| scoring at least 3,000 | 38 (60% of evaluated) | **57 (85%)** |
+| scoring below 1,500 | 10 | **0** |
+| **(2) Final archive, the loop's own numbers** | | |
+| cells | 9 | 6 |
+| elites below 1,500 | 5 | 1 |
+| mean fitness of the elites | 2,280 | **3,774** |
+| QD score | 20,524 | **22,646** |
+| best | 5,134 | 5,134 (the same generation-0 gene) |
+| mean of the top 5 elites | 3,813 | **4,455** |
+| **(3) Top 5 elites on fresh seeds (100-109)** | 3,460, 4,319, 3,781, 419, one pending | 3,460, 4,266, 3,791, 3,656, 3,993: mean **3,833** |
+
+The pending gene (text's fourth elite, 3,991 in the loop) hit the time limit on
+a slow node and is being retrained; the text arm's five would need it to score
+7,186 to reach 3,833, so the order of (3) does not depend on it.
+
+Per generation (new genes trained / mean fitness): text 9/3,783, 8/3,541,
+7/3,320, 4/3,423, 6/1,754, 5/3,593, 5/3,202, 8/2,606; vlm 6/3,733, 8/3,509,
+8/3,568, 9/3,767, 9/3,743, 7/3,613, 7/3,291, 9/4,033.
+
+### Where the difference comes from
+
+| mutations whose parent scored | | text | vlm |
+|---|---|---|---|
+| below 2,250 (failing) | mutations | 20 | 13 (all 13 with evidence) |
+| | children that trained | 12 | 13 |
+| | their mean fitness | 922 | **3,706** |
+| | at least 3,000 / below 1,500 | 2 / 10 | **11 / 0** |
+| | hit the time limit | 8 | 0 |
+| 2,250 or above | mutations | 43 | 54 |
+| | children that trained, mean | 40, 3,840 | 50, 3,661 |
+| | at least 3,000 | 36 | 46 |
+
+- **All of the gain is repair.** Every time the vlm arm drew a failing parent it
+  saw ten flat curves and a walker tipping over, said so, and restored batch
+  norm whatever its random focus was; all 13 children walk (2,162 to 4,460).
+  The text arm changed what its focus named; 2 of its 20 children walk (the
+  two times the focus was the network structure), 10 fail and 8 never finished.
+- **On working parents the arms are the same operator** and score the same
+  (3,840 against 3,661: a difference of 179 with a standard error near 130).
+- **The failures compound in the text arm.** Its failing children take new
+  cells of the archive (5 failing elites of 9 at the end), parents are drawn
+  uniformly over cells, so more and more of its mutations start from a gene
+  that cannot walk: generation 5 averaged 1,754.
+- **The top end did not move in either arm.** The best gene of both archives is
+  the generation-0 gene that scored 5,134, and on fresh seeds it scores 3,460:
+  its lead was luck. The four best cells of each arm are about equal on fresh
+  seeds (text 3,460, 4,319, 3,781 and the pending one; vlm 3,460, 4,266, 3,791,
+  3,656). The vlm arm's lead in (3) is its fifth cell, a working walker where
+  the text arm's fifth cell holds a failing gene.
+
+### What this does and does not show
+
+- It shows a multi-generation LLM-GE run with a VLM in the loop ending ahead of
+  its matched run on offspring quality, on the archive (QD score, mean elite,
+  working cells) and on the top 5 retrained on fresh seeds, with the best
+  single gene tied.
+- The size: about +500 mean return per offspring (standard error near 220),
+  25 points more of the evaluations producing a working walker.
+- One pair of runs, one failure family (batch norm switched off, which came
+  with the starting population and which the text arm kept propagating). The
+  pilot's failing parent (too-wide networks stuck standing) was a different
+  failure repaired by a similar operator; nothing else was tested.
+- Not separated: pictures against numbers. The evidence is a plot, 32 frames
+  and one paragraph with the scores, and the diagnoses cite both the curves and
+  the frames. A telemetry table of the same rollout might do as well; the
+  mutator pilot found no difference between the two (`MUTATOR.md`).
+- Same LLM in both arms (Claude Opus 5.5), mutation-only, triage threshold
+  2,250, 10 x 10 foot-contact archive, 10 seeds x 100k steps per gene: the
+  result is for this configuration.
+- Cost of the two runs' LLM calls: 130 requests, 13 with images (429 images),
+  about 5 US dollars at list price.
