@@ -1,0 +1,2 @@
+generation,evaluated,valid,cells,total_cells,qd_score,best,descriptors,bins
+0,10,9,3,100,9664.991391380714,5133.535281187702,foot_contact_0:0.0:1.0;foot_contact_1:0.0:1.0,10
