@@ -367,11 +367,7 @@ runs: the differences are reported with their size, not as significance claims.
 | QD score | 20,524 | **22,646** |
 | best | 5,134 | 5,134 (the same generation-0 gene) |
 | mean of the top 5 elites | 3,813 | **4,455** |
-| **(3) Top 5 elites on fresh seeds (100-109)** | 3,460, 4,319, 3,781, 419, one pending | 3,460, 4,266, 3,791, 3,656, 3,993: mean **3,833** |
-
-The pending gene (text's fourth elite, 3,991 in the loop) hit the time limit on
-a slow node and is being retrained; the text arm's five would need it to score
-7,186 to reach 3,833, so the order of (3) does not depend on it.
+| **(3) Top 5 elites on fresh seeds (100-109)** | 3,460, 4,319, 3,781, 4,307, 419: mean 3,257 | 3,460, 4,266, 3,791, 3,656, 3,993: mean **3,833** |
 
 Per generation (new genes trained / mean fitness): text 9/3,783, 8/3,541,
 7/3,320, 4/3,423, 6/1,754, 5/3,593, 5/3,202, 8/2,606; vlm 6/3,733, 8/3,509,
@@ -403,10 +399,11 @@ Per generation (new genes trained / mean fitness): text 9/3,783, 8/3,541,
   that cannot walk: generation 5 averaged 1,754.
 - **The top end did not move in either arm.** The best gene of both archives is
   the generation-0 gene that scored 5,134, and on fresh seeds it scores 3,460:
-  its lead was luck. The four best cells of each arm are about equal on fresh
-  seeds (text 3,460, 4,319, 3,781 and the pending one; vlm 3,460, 4,266, 3,791,
-  3,656). The vlm arm's lead in (3) is its fifth cell, a working walker where
-  the text arm's fifth cell holds a failing gene.
+  its lead was luck. The four best cells of each arm are within noise of each
+  other on fresh seeds (text 3,460, 4,319, 3,781, 4,307: mean 3,967; vlm 3,460,
+  4,266, 3,791, 3,656: mean 3,793; a 10-seed score has sd about 490). The vlm
+  arm's lead in (3) is its fifth cell, a working walker (3,993) where the text
+  arm's fifth cell holds a failing gene (419).
 
 ### What this does and does not show
 
