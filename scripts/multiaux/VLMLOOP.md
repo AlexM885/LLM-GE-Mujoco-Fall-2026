@@ -417,6 +417,20 @@ Per generation (new genes trained / mean fitness): text 9/3,783, 8/3,541,
   with the starting population and which the text arm kept propagating). The
   pilot's failing parent (too-wide networks stuck standing) was a different
   failure repaired by a similar operator; nothing else was tested.
+- **The 13 repairs are one gene.** The starting population held one failing
+  configuration (`...OkYDP2`, 370, layer norm in place of batch norm; `...RTqQ4E`
+  is the same configuration in the same cell). The vlm arm drew it 13 times
+  and made the same diagnosis 13 times; its repaired children landed in other
+  cells, so the failing gene stayed an elite and kept being drawn. The text
+  arm drew it 3 times (335, 380, one timeout); the other 17 of its 20
+  failing-parent mutations start from that gene's failing descendants
+  (`...cK6wwV` 9 times, `...mmvLQm` 4, three others 4). So this is one
+  diagnosis repeated, not 13 independent ones.
+- **The text arm is told nothing about how the parent performs**, not even its
+  score. The contrast is therefore "performance feedback" against "none", and
+  the cheapest control (one line: this gene scores 370, the default scores
+  about 3,700) was not run. The fix follows from that line plus the code
+  (layer norm where XQC has batch norm), so it may well be enough.
 - Not separated: pictures against numbers. The evidence is a plot, 32 frames
   and one paragraph with the scores, and the diagnoses cite both the curves and
   the frames. A telemetry table of the same rollout might do as well; the
