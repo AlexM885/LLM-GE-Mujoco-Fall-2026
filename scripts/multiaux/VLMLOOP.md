@@ -440,3 +440,31 @@ Per generation (new genes trained / mean fitness): text 9/3,783, 8/3,541,
   result is for this configuration.
 - Cost of the two runs' LLM calls: 130 requests, 13 with images (429 images),
   about 5 US dollars at list price.
+
+## Evidence parts: what triggers the repair? (2026-11-20, written before any answer)
+
+The matched runs left one question open: the text arm was told nothing about
+how the parent performs, so the vlm arm's 13 repairs may need only the score.
+`scripts/multiaux/repair_edit_test.py` re-asks the mutation of the failing
+parent (`...OkYDP2`, 370) on this machine, with the run's own prompts (12
+draws: every focus the run drew, twice) and the evidence block cut down:
+
+| arm | evidence in the prompt |
+|---|---|
+| N | none (the run's text arm) |
+| S | the gene's score and the default's score (about 3,722), two sentences |
+| C | S + every seed's evaluation returns as a table of numbers |
+| P | S + the learning-curve plot (1 image) |
+| F | S + the 32 frames of the best and the worst seed |
+| V | the run's prompt unchanged (plot + frames) |
+
+Outcome, read from the returned code, no training: the child switches batch
+norm back on. In the runs every child that did so walks (13 of 13) and the
+text arm's children that did not, fail.
+
+Hypothesis: knowing that the parent fails is enough. Predictions: N restores
+in at most 3 of 12; S in at least 9 of 12; V in at least 11 of 12; S and V do
+not differ (Fisher exact). If S stays at 6 or below while V repairs, the
+curves or the frames carry the diagnosis, and C, P, F say which. Limits known
+in advance: one parent, one failure, edits not trained; the generalisation to
+other broken genes needs the cluster (fault-injection test, below).
