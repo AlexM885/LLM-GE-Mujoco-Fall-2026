@@ -468,3 +468,48 @@ not differ (Fisher exact). If S stays at 6 or below while V repairs, the
 curves or the frames carry the diagnosis, and C, P, F say which. Limits known
 in advance: one parent, one failure, edits not trained; the generalisation to
 other broken genes needs the cluster (fault-injection test, below).
+
+### Evidence parts, result of the first round (2026-11-20)
+
+72 answers (12 draws x 6 arms, Claude Opus 5.5, about 3.5 US dollars at list
+price), read with `repair_edit_test.py --report`.
+
+| arm | evidence | batch norm restored |
+|---|---|---|
+| N | none | 2 of 12 |
+| S | score + default's score | 5 of 12 |
+| C | S + curves as numbers | 12 of 12 |
+| P | S + curve plot | 12 of 12 |
+| F | S + frames | 12 of 12 |
+| V | the run's prompt (plot + frames) | 12 of 12 |
+
+Fisher exact, two-sided: V vs N p = 0.0001; V, C, P, F vs S each p = 0.0046;
+S vs N p = 0.37; P vs C p = 1.
+
+- **The prediction was wrong: the score line is not enough.** S restores in 5
+  of 12 (predicted at least 9), and 2 of those 5 are the draws whose focus is
+  the network structure, which N restores too. Several S answers name the
+  missing batch norm and still change what the focus says ("Without per-seed
+  training curves this is a guess").
+- **Any detailed evidence is enough.** The curves as numbers, the curves as a
+  plot, and the frames without any curve each restore in 12 of 12, whatever
+  the focus.
+- **Numbers and picture of the same curves do the same** (C = P).
+- N reproduces the run's text arm: it restores only when the focus is the
+  network structure (2 of 2), never otherwise (0 of 10).
+
+### Second round: frames or their captions? (written before any answer)
+
+Arm F's captions are text telemetry: each seed's final return, and that the
+episode "ended in a fall after 290 steps". Three more arms, same 12 draws:
+
+| arm | evidence |
+|---|---|
+| K | S + the captions as sentences, no image |
+| B | F with every frame replaced by a black image |
+| X | S + the frames with a neutral caption (which seed, nothing on return or outcome) |
+
+Predictions: K and B restore in at least 9 of 12 (the captions say the walker
+falls), so F's 12 of 12 does not show that the frames were read. X is the test
+of vision: X clearly above S (5 of 12) means the images alone carry the
+information; X at S's level means they do not.

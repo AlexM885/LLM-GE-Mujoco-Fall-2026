@@ -22,6 +22,13 @@ arms only in the evidence block:
     F  S + the frames of the best and the worst seed (32 images)
     V  the run's own prompt, unchanged (plot + frames)
 
+Second round, to tell the frames from their captions (arm F's captions give
+each seed's return and say that the episode ended in a fall):
+
+    K  S + the captions of F as sentences, no image
+    B  F with every frame replaced by a black image of the same size
+    X  S + the frames with a neutral caption (no return, no outcome)
+
 Outcome, read from the returned code: does the child switch batch norm back
 on (use_batch_norm=True)? For this parent that is the repair: see
 --report, which also lists every arm's edits.
@@ -43,7 +50,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "src"))
 import llm_sidecar  # noqa: E402  (ask_claude: the call the loop's mutations went through)
 import mutation_evidence  # noqa: E402  (the wording of the frame sentences)
 
-ARMS = ("N", "S", "C", "P", "F", "V")
+ARMS = ("N", "S", "C", "P", "F", "V", "K", "B", "X")
 FOCUS_MARK = "Focus of this mutation, drawn at random:"
 EVIDENCE_MARK = "Evidence about how this gene performs."
 DEFAULT_SENTENCE = ("The unmodified default XQC configuration, trained the same way, scores about {:,.0f} "
@@ -91,6 +98,44 @@ def frame_lines(evidence, first):
     return lines
 
 
+def caption_lines(evidence):
+    """Arm K: what the frame captions of arm F say, with no image to point at."""
+    return [f"One episode of the trained policy of its {clip['role']} seed (seed {clip['seed_index']}, final "
+            f"return {clip['final_return']:,.0f}): "
+            + mutation_evidence._episode_sentence(clip).split(", and the frames")[0].split("; the frames")[0] + "."
+            for clip in evidence["clips"]]
+
+
+def neutral_frame_lines(evidence, first):
+    """Arm X: which images are which seed's episode, and nothing about how it went."""
+    lines = []
+    for clip in evidence["clips"]:
+        last = first + len(clip["frames"]) - 1
+        lines.append(f"Images {first} to {last} are {len(clip['frames'])} frames of one episode of the trained "
+                     f"policy of its {clip['role']} seed, in time order, 64 ms apart.")
+        first = last + 1
+    return lines
+
+
+def black_copy(path, out_dir):
+    """A black RGB PNG of the size of ``path`` (arm B), written once per size."""
+    import struct
+    import zlib
+    with open(path, "rb") as f:
+        header = f.read(24)
+    width, height = struct.unpack(">II", header[16:24])
+    out = os.path.join(out_dir, f"black_{width}x{height}.png")
+    if not os.path.isfile(out):
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+        raw = (b"\x00" + b"\x00" * (3 * width)) * height
+        os.makedirs(out_dir, exist_ok=True)
+        with open(out, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                    + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+    return out
+
+
 def build(arm, base, work):
     """(prompt, image paths) of ``arm`` for one base request."""
     request = base["request"]
@@ -114,6 +159,13 @@ def build(arm, base, work):
         block, images = [score, default, ev_lines[1], CLOSE_IMAGES.replace("every image", "the image")], [plot]
     elif arm == "F":
         block, images = [score, default] + frame_lines(evidence, 1) + [LEGS, CLOSE_IMAGES], frames
+    elif arm == "K":
+        block, images = [score, default] + caption_lines(evidence) + [CLOSE_TEXT], []
+    elif arm == "B":
+        black = black_copy(frames[0], os.path.join(work, "..", "black"))
+        block, images = [score, default] + frame_lines(evidence, 1) + [LEGS, CLOSE_IMAGES], [black] * len(frames)
+    elif arm == "X":
+        block, images = [score, default] + neutral_frame_lines(evidence, 1) + [LEGS, CLOSE_IMAGES], frames
     else:
         raise ValueError(arm)
     missing = [p for p in images if not os.path.isfile(p)]
@@ -244,7 +296,8 @@ def report(args):
             t = table[arm]
             print(f"{arm:3s} {t['n']:7d} {t['invalid']:7d} {t['repaired']:12d} of {t['n'] - t['invalid']:<4d} {t['cost']:7.2f}")
     print("\ncontrasts on the share restored (Fisher exact, two-sided):")
-    for a, b in (("S", "N"), ("V", "N"), ("V", "S"), ("C", "S"), ("P", "S"), ("F", "S"), ("P", "C")):
+    for a, b in (("S", "N"), ("V", "N"), ("V", "S"), ("C", "S"), ("P", "S"), ("F", "S"), ("P", "C"),
+                 ("K", "S"), ("X", "S"), ("X", "B"), ("F", "B"), ("B", "K")):
         if a in table and b in table:
             ta, tb = table[a], table[b]
             na, nb = ta["n"] - ta["invalid"], tb["n"] - tb["invalid"]

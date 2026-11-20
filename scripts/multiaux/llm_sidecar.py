@@ -184,10 +184,14 @@ def handle(rid, cluster, args):
         images = []
         evidence = request.get("evidence")
         if evidence:
-            plot = os.path.join(work, "curves.png")
-            draw_curves(evidence, plot)
+            # Text-only evidence (LLMGE_EVIDENCE_PARTS without plot and frames) has no image.
+            if evidence.get("plot", True):
+                plot = os.path.join(work, "curves.png")
+                draw_curves(evidence, plot)
+                images.append(plot)
             frames = [p for clip in evidence["clips"] for p in clip["frames"]]
-            images = [plot] + cluster.fetch(frames, os.path.join(work, "frames"))
+            if frames:
+                images += cluster.fetch(frames, os.path.join(work, "frames"))
             if len(images) != evidence.get("n_images", len(images)):
                 raise RuntimeError(f"{len(images)} images, the prompt describes {evidence.get('n_images')}")
         text, info, error = None, {}, None
