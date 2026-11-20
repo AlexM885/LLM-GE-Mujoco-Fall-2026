@@ -553,3 +553,37 @@ parent and draw; the per-fault table is reported whatever the tests say.
 Predictions from the one-gene test: N reverts only when its focus happens to
 name the faulty setting (about 1 draw in 6); C and V revert in most draws and
 do not differ; S lies between.
+
+### Second round, result (2026-11-20)
+
+36 more answers (same 12 draws; about 2.3 US dollars).
+
+| arm | evidence | batch norm restored |
+|---|---|---|
+| S | score + default's score (first round) | 5 of 12 |
+| K | S + captions as sentences, no image | 10 of 12 |
+| B | S + captions + black frames | 7 of 12 |
+| X | S + real frames, neutral captions | 12 of 12 |
+| F | S + captions + real frames (first round) | 12 of 12 |
+
+Fisher exact, two-sided: X vs S p = 0.0046; X vs B p = 0.037; F vs B
+p = 0.037; K vs S p = 0.089; B vs K p = 0.37.
+
+- **The frames are read.** With captions that say nothing about returns or
+  falls, the model still restores batch norm in 12 of 12, and every reason
+  describes what the frames show ("both seeds fall over within about a
+  second", "the best seed pitches forward into a crawl and the worst seed leans
+  and topples"). Real frames beat black frames under identical text (12 against
+  7 of 12, p = 0.037) and beat the score line alone (p = 0.0046).
+- **The prediction for B was wrong.** Captions plus black frames restore less
+  often (7) than the captions alone (10): unreadable images weaken the
+  evidence instead of leaving the text to work.
+- **Text can do it too.** Two sentences saying that the best and the worst
+  seed fall (K) give 10 of 12; the curves as numbers gave 12 of 12.
+
+What the two rounds show, for this one broken gene and without training the
+edits: the repair needs evidence of *how* the gene fails, not just that its
+score is low. Frames, a curve plot, a curve table or a sentence about falls
+each supply it; the VLM does use the frames when it has them; and nothing here
+needs the frames, because the curve table does as well. Raw answers:
+`vlmloop_results/repair_edit/`.

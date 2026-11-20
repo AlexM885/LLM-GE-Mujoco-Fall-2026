@@ -1,0 +1,260 @@
+parent settings: {"get_architecture_kwargs": {"hidden_dims_critic": [1024, 1024, 1024, 1024], "hidden_dims_actor": [512, 512, 512, 512], "n_critics": 2, "use_batch_norm": false, "use_weight_norm": true, "use_layer_norm": true, "pre_activation_bn": false, "normalize_last_layer": false, "skip_connections": true}, "get_xqc_kwargs": {"actor_lr": 0.0003, "critic_lr": 0.0003, "temp_lr": 0.0003, "lr_end": 3e-05, "tau": 0.005, "policy_delay": 3, "init_temperature": 0.01, "weight_decay": 0.0, "batch_size": 256, "updates_per_step": 2}}
+
+arm answers invalid  batch norm restored  cost $
+N        12       0            2 of 12      0.29
+S        12       0            5 of 12      0.39
+C        12       0           12 of 12      0.41
+P        12       0           12 of 12      0.39
+F        12       0           12 of 12      0.98
+V        12       0           12 of 12      0.99
+K        12       0           10 of 12      0.38
+B        12       0            7 of 12      0.93
+X        12       0           12 of 12      0.95
+
+contrasts on the share restored (Fisher exact, two-sided):
+  S vs N: 5/12 vs 2/12, p = 0.3707
+  V vs N: 12/12 vs 2/12, p = 0.0001
+  V vs S: 12/12 vs 5/12, p = 0.0046
+  C vs S: 12/12 vs 5/12, p = 0.0046
+  P vs S: 12/12 vs 5/12, p = 0.0046
+  F vs S: 12/12 vs 5/12, p = 0.0046
+  P vs C: 12/12 vs 12/12, p = 1.0000
+  K vs S: 10/12 vs 5/12, p = 0.0894
+  X vs S: 12/12 vs 5/12, p = 0.0046
+  X vs B: 12/12 vs 7/12, p = 0.0373
+  F vs B: 12/12 vs 7/12, p = 0.0373
+  B vs K: 7/12 vs 10/12, p = 0.3707
+
+N:
+  exploration0         not      changed: init_temperature
+      Raised init_temperature from 0.01 to 0.05 to encourage more exploration early in the short 100k-step budget, which should help Walker2d find stable gaits; automatic temperature tuning can still lower it once the policy improves.
+  exploration1         not      changed: init_temperature
+      Cut init_temperature tenfold from 0.01 to 0.001, so early actions are less noisy and the walker falls less often in a 100k-step budget; auto-tuning can still raise entropy later if needed.
+  learning_rates0      not      changed: actor_lr, critic_lr, lr_end
+      Raised critic_lr to 6e-4 and actor_lr to 4.5e-4, and raised lr_end to 1e-4 so the schedule decays less. Weight-normed, layer-normed nets tolerate faster steps, and the short 100k-step budget rewards quicker early learning without the late-stage learning rate c
+  learning_rates1      not      changed: actor_lr, critic_lr, lr_end
+      Raised critic_lr to 5e-4 and actor_lr to 4e-4 to learn faster within the short 100k-step budget, which the layer- and weight-normalized nets should tolerate. Also raised lr_end to 1e-4 so the schedule does not decay too steeply while the walker gait is still i
+  network_size0        not      changed: hidden_dims_actor, hidden_dims_critic
+      Trim the critic from four to three 1024-wide layers and the actor from 4x512 to 3x384, because shallower nets usually learn faster and more stably from only 100k samples. This also keeps the actor's parameter count modest and cuts training time.
+  network_size1        not      changed: hidden_dims_actor
+      Shrank the actor from 4x512 to 3x256 and left the 4x1024 critic unchanged, so model capacity stays in the critic, where the value estimates of off-policy learning depend on it. The smaller actor cuts parameters about sevenfold and may adapt faster and more sta
+  network_structure0   RESTORED changed: use_batch_norm, use_layer_norm
+      Switch the critic/actor normalisation from layer norm to batch norm combined with weight norm, the configuration XQC was designed around, to get better-conditioned critic updates for Walker2d's high update-to-data training; widths and skip connections stay the
+  network_structure1   RESTORED changed: use_batch_norm, use_layer_norm
+      Switch from layer norm back to XQC's batch norm (with weight norm), the combination the method relies on for well-conditioned critic training at high update ratios; layer norm is turned off so the two normalisers are not stacked.
+  replay0              not      changed: batch_size, updates_per_step
+      Raise the replay ratio from 2 to 3 updates per step for better sample efficiency over the 100k-step budget, and lower batch_size to 192 so the compute per environment step only grows from 512 to 576 samples and stays well within the time limit with the 1024-wi
+  replay1              not      changed: batch_size
+      Raised batch_size from 256 to 384 and kept updates_per_step at 2, so each gradient step is less noisy for the wide layer-normed critics. Raising updates_per_step with 1024-wide critics risks the time limit.
+  update_rules0        not      changed: policy_delay, tau
+      Raised tau from 0.005 to 0.01 and lowered policy_delay from 3 to 2 so the targets track the normalized critics faster and the actor updates more often, which should speed up learning a stable gait within the short 100k-step budget.
+  update_rules1        not      changed: policy_delay
+      Lower policy_delay from 3 to 2 so the actor updates more often in the short 100k-step budget, which should speed policy improvement on Walker2d; tau stays at 0.005 to keep target stability.
+
+S:
+  exploration0         RESTORED changed: use_batch_norm, use_layer_norm
+      The score of 370 is about 10x below the default, which points to the structural change rather than the temperature, so I restored XQC's batch-normalized critic (use_batch_norm=True) and dropped layer norm. XQC's stability depends on batch norm, and without it 
+  exploration1         not      changed: init_temperature
+      Raised init_temperature tenfold from 0.01 to 0.1. With a temperature this low the policy collapses early and explores too little to find a stable gait in 100k steps, and the auto-tuned temperature can then decay it as it learns.
+  learning_rates0      not      changed: actor_lr, critic_lr, lr_end
+      The score of 370 is about a tenth of the default's, which looks like training is unstable. This gene's critic is deep and wide (4x1024) with no batch norm, and is updated twice per environment step, so I cut actor_lr and critic_lr from 3e-4 to 1e-4 and lr_end 
+  learning_rates1      not      changed: critic_lr, lr_end
+      Learning rates only, per the focus: raise critic_lr to 5e-4 and lr_end to 1e-4 so the deep LayerNorm/skip critic keeps learning at a useful rate through the short 100k-step budget. Without per-seed training curves this is a guess; the 10x gap to the default mo
+  network_size0        not      changed: hidden_dims_actor, hidden_dims_critic
+      Shrank the critic from 4x1024 to 2x512 and the actor from 4x512 to 2x256. With batch norm off, a deep, wide ensemble is likely poorly conditioned and slow to fit within 100k steps, and the score of 370 against about 3,722 for the default suggests this.
+  network_size1        not      changed: hidden_dims_actor, hidden_dims_critic
+      Shrink the oversized 4-layer networks (1024-wide critic, 512-wide actor) to standard 2-layer sizes, critic [512, 512] and actor [256, 256], since deep wide nets without batch norm likely train unstably and slowly in 100k steps. This also cuts compute time and 
+  network_structure0   RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      Re-enable batch norm, which XQC's critics depend on. Switch off layer norm and skip connections to return to the default normalisation structure, since dropping batch norm is the likely cause of the 370 vs ~3,722 gap.
+  network_structure1   RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      Turning off batch norm (with layer norm and skip connections in its place) most likely explains the collapse from about 3,722 to 370, since XQC's critics are designed around batch norm plus weight norm. This change restores that normalisation (BN on, LN off, n
+  replay0              RESTORED changed: use_batch_norm
+      Score is 370 against about 3,722 for default XQC, a gap too large to come from replay ratio or batch size; the likely cause is that batch norm, central to XQC's critic conditioning, is disabled. Re-enable use_batch_norm and leave everything else unchanged.
+  replay1              not      changed: updates_per_step
+      Lowered updates_per_step from 2 to 1, the replay ratio XQC is designed for, because the score of 370 against the default's 3722 suggests unstable critic learning in this deep 1024-wide critic without batch norm. Halving the update rate also cuts training time 
+  update_rules0        not      changed: policy_delay, tau
+      Within the target/policy-update focus, set policy_delay to 1 so the actor updates on every critic step instead of every third (twice per env step at UTD 2), and raise tau to 0.01 so targets track faster; both should speed the slow learning behind the 370 retur
+  update_rules1        RESTORED changed: tau, use_batch_norm, use_layer_norm
+      The 370 vs 3,722 gap points mainly to the normalization, not tau or policy_delay: XQC is built around batch norm (with weight norm) in a CrossQ-style setup without target networks, and this gene swapped batch norm for layer norm while keeping a slow Polyak tar
+
+C:
+  exploration0         RESTORED changed: use_batch_norm, use_layer_norm
+      Every seed learns to about 350 by 12.5k steps and then stays flat for 90k steps, so the limit is a critic that stops improving, not too little exploration. I switch from layer norm back to XQC's batch norm (the setup the default relies on) and leave the temper
+  exploration1         RESTORED changed: init_temperature, use_batch_norm, use_layer_norm
+      Returns plateau at about 350 from step 12.5k onward on almost every seed, which looks like early collapse into a poor gait, so I raise init_temperature from 0.01 to 0.1 for more early exploration. I also switch from layer norm to batch norm, which XQC's design
+  learning_rates0      RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      Returns plateau near 350 from 12.5k steps onward while the default climbs past 2,500 by 50k, so learning stalls rather than running slow; that points to the critic normalization, not the learning rates. This restores XQC's core batch norm plus weight norm desi
+  learning_rates1      RESTORED changed: use_batch_norm, use_layer_norm
+      Every seed plateaus at ~300-400 return from 12.5k steps on, while the default reaches 2.5k by 50k, which points to a broken critic setup rather than the learning rates. So I restore XQC's core batch-norm plus weight-norm conditioning, turning batch norm back o
+  network_size0        RESTORED changed: hidden_dims_actor, hidden_dims_critic, use_batch_norm, use_layer_norm
+      Returns plateau at about 350 from 12.5k steps on, a learning stall that network size alone does not explain, so I restore XQC's batch norm (replacing layer norm). I also shrink the over-deep 4x1024 critic and 4x512 actor to shallower nets that are easier to op
+  network_size1        RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      Every seed stalls at about 300-400 from 12.5k steps onward, far below the default, which suggests the normalization setup (no batch norm, layer norm plus skip connections) is crippling learning rather than network size. So I restore XQC's batch-norm and weight
+  network_structure0   RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      Returns plateau at about 350 from 12.5k steps onward while the default climbs past 2.5k, which suggests the critic is poorly conditioned. XQC relies on batch norm plus weight norm, so this restores batch norm and removes the layer norm and skip connections tha
+  network_structure1   RESTORED changed: use_batch_norm, use_layer_norm
+      Every seed stalls at about 300-400 return from 12.5k steps on, which looks like a normalisation-driven critic failure rather than a capacity limit. I switch batch norm back on (XQC's core ingredient alongside weight norm) and turn off the layer norm that repla
+  replay0              RESTORED changed: use_batch_norm, use_layer_norm
+      Every seed plateaus at about 350 from 12.5k steps on, far below the default's climb to about 3.7k, so the limit is the critic normalization rather than the replay ratio. Restore XQC's batch norm plus weight norm (layer norm off), which is its core conditioning
+  replay1              RESTORED changed: use_batch_norm, use_layer_norm
+      Every seed stalls near 350 return from 12.5k steps on, while the default climbs to about 3700. That points to a broken critic setup, not a replay-ratio limit, so I restore XQC's batch-norm normalization (BN on, LN off) and keep weight norm and everything else 
+  update_rules0        RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      Returns plateau near 350 from 12.5k steps onward on every seed (default reaches about 3700), so the cause is the network rather than tau or policy_delay; I restore XQC's core batch-norm plus weight-norm critic in place of layer norm with skip connections.
+  update_rules1        RESTORED changed: use_batch_norm, use_layer_norm
+      Returns flatline near 300-400 from 12.5k steps onward, which points to the critic rather than tau or policy_delay, so I left those alone. I restored XQC's batch norm (use_batch_norm=True) and turned off the layer norm that replaced it, since the default with b
+
+P:
+  exploration0         RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      Every seed stays flat near 300-400 while the default climbs past 3000, which points to a systematic architecture failure rather than an exploration problem. This restores XQC's batch-norm plus weight-norm design, drops the layer norm and skip connections, and 
+  exploration1         RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      Every seed flatlines near 350 from the first evaluation while the default climbs, which points to the architecture (no batch norm, deep 4x1024 layer-norm/skip stack) rather than exploration, so I restore XQC-style batch norm plus weight norm on shallower 2-lay
+  learning_rates0      RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      Every seed stalls near 300-400 from 15k steps on, and the learning rates are already standard, so the limit looks architectural rather than the LR schedule. I restore XQC's core batch-norm plus weight-norm critic, drop layer norm and skip connections, and use 
+  learning_rates1      RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      Every seed plateaus at about 370 from step 12k, a full failure to learn rather than a learning-rate issue, so I restore XQC's batch-norm critic design (batch norm on, layer norm and skip connections off). I also use smaller 512-wide networks to stay within the
+  network_size0        RESTORED changed: hidden_dims_actor, hidden_dims_critic, use_batch_norm, use_layer_norm
+      Every seed stalls near 350, the return from just standing, while the default climbs past 3000; that points to the missing batch norm XQC relies on, not to capacity, so I restore batch norm (layer norm off). I also shrink the critic to 512-wide and the actor to
+  network_size1        RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      Every seed flatlines near 370 from the first evaluation, which points to an optimization failure (batch norm off, layer norm on, very deep 4x1024 skip nets) rather than to network size alone. I restore XQC's batch-norm and weight-norm setup and shrink to moder
+  network_structure0   RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      Every seed flatlines near 350 while the default climbs past 3,700, so this gene's normalisation (LayerNorm plus skips, no BatchNorm) breaks XQC's learning. I restore XQC's batch norm with weight norm and drop LayerNorm and the skip connections.
+  network_structure1   RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      Every seed stalls near 370 while the default XQC configuration climbs to about 3,700, so this normalisation setup (layer norm plus skip connections, no batch norm) prevents learning. Restore XQC's batch-norm-plus-weight-norm design: turn batch norm on and turn
+  replay0              RESTORED changed: use_batch_norm, use_layer_norm
+      Every seed sits flat near 370 from 15k steps on, while the default climbs, which points to a structural fault rather than to the replay ratio; XQC is built around batch norm, which this gene disables (layer norm instead), so I restore use_batch_norm=True and t
+  replay1              RESTORED changed: use_batch_norm, use_layer_norm
+      All 10 seeds stall at about 350 from the start, while the default climbs past 3,000, so the limit looks structural (normalization), not a replay-ratio problem. Restore XQC's batch norm and turn off layer norm, keeping widths and the replay settings unchanged.
+  update_rules0        RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      Every seed stalls at about 370 from the first evaluation, which points to the network rather than tau or policy_delay, so I restored XQC's core normalization (batch norm with weight norm, no layer norm or skip connections) and used moderate widths. The update 
+  update_rules1        RESTORED changed: use_batch_norm, use_layer_norm
+      Every seed is stuck flat near 350 while the default climbs past 3,700, which points to a structural cause rather than tau or policy_delay. So I restore batch norm in place of layer norm, matching XQC's batch-norm/weight-norm design.
+
+F:
+  exploration0         RESTORED changed: init_temperature, use_batch_norm, use_layer_norm
+      Both seeds stand stiffly, then topple forward without ever taking a stride, so the policy has collapsed early onto a "stand still" local optimum. I raise init_temperature from 0.01 to 0.1 to keep more early exploration, and restore XQC's native batch norm in p
+  exploration1         RESTORED changed: hidden_dims_actor, hidden_dims_critic, init_temperature, skip_connections, use_batch_norm, use_layer_norm
+      The falls look like a policy that never learned a gait: in both seeds the walker topples forward with no recovery. The likeliest cause is that this gene dropped XQC's core batch-norm critic in favour of deep layer-norm and skip-connection stacks, so I restore 
+  learning_rates0      RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      All 10 seeds stay far below the default (370 vs ~3722), and both rollouts show the walker leaning forward until it collapses, so the critic is failing on every seed rather than the step size being slightly off; I restore XQC's core batch-norm plus weight-norm 
+  learning_rates1      RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      Frames show both seeds falling forward within 130-290 steps, and the score (370 vs ~3,700) means the agent barely learned, so the limit is the critic architecture rather than the learning rates. This restores XQC's batch-norm plus weight-norm conditioning, rem
+  network_size0        RESTORED changed: hidden_dims_actor, hidden_dims_critic, use_batch_norm, use_layer_norm
+      The frames show both seeds barely stepping: they shuffle in place, lean, then collapse, so neither learned a gait. I think the cause is the deep 4x1024 critic with layer norm instead of XQC's batch norm, so I shrink both nets to two layers and restore batch no
+  network_size1        RESTORED changed: hidden_dims_actor, hidden_dims_critic, use_batch_norm, use_layer_norm
+      The frames show both seeds barely walking: the walker shuffles upright and then folds forward with its legs buckling, and returns are a tenth of the default, so learning has failed outright and network size alone cannot explain it. I restore XQC's batch norm (
+  network_structure0   RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      Both seeds fail early: the walker pitches forward and its legs fold under it, which looks like a critic that never learned a useful value, so I return to XQC's own normalisation scheme (batch norm plus weight norm, no layer norm, no skip connections). I also c
+  network_structure1   RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      Restore XQC's batch norm (with weight norm) and drop layer norm and skip connections. Without batch norm the critic learns poorly in 100k steps, and the policy only shuffles slowly and then topples; batch norm is the core stabiliser in XQC/CrossQ-style critics
+  replay0              RESTORED changed: use_batch_norm, use_layer_norm
+      The policy never learns a gait. Both seeds stand stiffly, shuffle or tangle their legs, and fall forward within 132-290 steps, about 10x below the default, which points to unstable critic learning rather than the replay ratio. I restore XQC's core batch-norm n
+  replay1              RESTORED changed: use_batch_norm, use_layer_norm
+      The policy never learned to walk: in both seeds it stands nearly still and then slumps over, and it scores 10x below the default. That points to unstable critic learning rather than the replay ratio, so I restore XQC's batch-norm critic normalization (batch no
+  update_rules0        RESTORED changed: use_batch_norm, use_layer_norm
+      Both seeds fall early with no coherent gait (one topples back on a single stiff leg, the other splits its legs and pitches forward), so the critic learns poorly overall rather than the updates being mis-tuned. I restored XQC's core batch-norm plus weight-norm 
+  update_rules1        RESTORED changed: use_batch_norm, use_layer_norm
+      Both seeds fall early in a forward lean after a few hundred steps, so the policy has barely learned to balance (370 vs ~3700 for default). The likely cause is that this gene dropped XQC's core batch-norm critic/actor normalization in favour of layer norm, so I
+
+V:
+  exploration0         RESTORED changed: use_batch_norm, use_layer_norm
+      Every seed flatlines near 370 from 12k steps on, and the frames show stiff, legs-together leaning until the robot falls, with no gait learned. That points to stalled critic learning rather than too little exploration, so I re-enable batch norm (XQC's key ingre
+  exploration1         RESTORED changed: init_temperature, use_batch_norm, use_layer_norm
+      Every seed plateaus near 350 by about 15k steps, and the frames show a policy that barely steps, leans forward and topples, so it settled into "stand and fall" without exploring gaits. I raise init_temperature tenfold to 0.1 for more exploration, and restore X
+  learning_rates0      RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      All 10 seeds flatline near 370 from about 12k steps on, and the rollouts show a policy that only stands and slowly topples. That points to the critic architecture rather than the learning rates, so I restore XQC's batch-normalized design (batch norm plus weigh
+  learning_rates1      RESTORED changed: init_temperature, skip_connections, use_batch_norm, use_layer_norm
+      All 10 seeds plateau near 350 from about 20k steps while the default climbs to about 3700, and the frames show the walker standing nearly still and toppling forward with no gait. That points to a critic that does not learn the value of forward motion, not to t
+  network_size0        RESTORED changed: hidden_dims_actor, hidden_dims_critic, use_batch_norm, use_layer_norm
+      Every seed plateaus near 370 while the default climbs to about 3700, and both policies only lean and topple without forming a gait, which points to a normalization failure rather than too little capacity. I restore XQC's batch norm in place of layer norm and s
+  network_size1        RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      Every seed stalls near 370 from 20k steps on, and both policies only stand and then topple slowly instead of walking, so the limit is the critic setup rather than network capacity. This restores batch norm, which XQC relies on, drops the layer-norm, skip-conne
+  network_structure0   RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      Every seed plateaus near 370 and the frames show the policy only standing and leaning until it falls, never walking, so the critic is not learning. I restore XQC's batch norm on top of weight norm and drop the added layer norm and skip connections, because bat
+  network_structure1   RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      Every seed stalls at ~350 from about 12k steps, far below the default's ~3700, and the frames show the walker leaning and falling without ever forming a gait, so the critic looks unable to learn useful values. I am restoring XQC's batch-norm (CrossQ-style) cri
+  replay0              RESTORED changed: use_batch_norm, use_layer_norm
+      All seeds stall near 300-450 from about 12k steps on, and the policies lean and shuffle until they fall, so learning has collapsed rather than slowed and the replay ratio is unlikely to be the cause. I re-enable batch norm (the XQC design: batch norm plus weig
+  replay1              RESTORED changed: use_batch_norm, use_layer_norm
+      Every seed plateaus at about 370 from 12k steps on, and the frames show the walker freezing and then toppling instead of stepping, so the limit looks structural rather than the replay ratio. Restore XQC's batch norm (in place of layer norm), which its critic r
+  update_rules0        RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      All 10 seeds stall near 300-450 while the default climbs to ~3700, and the frames show the walkers just leaning and collapsing forward, so the limit is likely the critic architecture rather than tau or policy_delay. I re-enable XQC's batch norm (used by its Cr
+  update_rules1        RESTORED changed: use_batch_norm, use_layer_norm
+      Every seed stalls near 350 and falls within 100-300 steps, while the default keeps improving. That points to the architecture, not tau or policy_delay: this gene turned off batch norm, which XQC's critic is built around. Re-enable batch norm and drop the layer
+
+K:
+  exploration0         RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      The gene scores 370 against about 3,722 for the default, and every policy falls early, which points to a learning collapse rather than an exploration problem, so I changed the architecture instead of init_temperature. I turned batch norm back on and turned off
+  exploration1         RESTORED changed: init_temperature, use_batch_norm, use_layer_norm
+      Score is 370 vs about 3,722 for default XQC, and every seed falls early, so this is a broad learning failure, not a weak gait; the most likely cause is that batch norm (XQC's core critic stabilizer) is turned off and replaced by layer norm, so I restore batch 
+  learning_rates0      not      changed: actor_lr, critic_lr, lr_end
+      Within the learning-rate focus, I raised actor_lr and critic_lr and decay less toward lr_end, so the delayed actor (policy_delay=3) and the deep critic learn faster in 100k steps, given policies that fall within 130-290 steps. The bigger gap to the default (37
+  learning_rates1      RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      The learning rates are standard and fine, but the gene scores 370 against 3722 for default and falls within 132-290 steps, a near-total failure; the likely cause is the architecture, which drops batch norm (the core of XQC's well-conditioned critic) for layer 
+  network_size0        RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      The gene scores about 10x below default XQC and its policies fall within 130-290 steps, which points to missing batch norm (XQC's core stabilizer) more than to network size. I re-enable batch norm, drop layer norm and skip connections, and shrink the oversized
+  network_size1        RESTORED changed: hidden_dims_actor, use_batch_norm, use_layer_norm
+      The score is ten times below the default and every seed falls early, which suggests broken learning rather than a capacity limit. I re-enable batch norm (XQC's core stabilizer for its critic) in place of layer norm, and shrink the 4-layer actor to a lighter 3x
+  network_structure0   RESTORED changed: use_batch_norm, use_layer_norm
+      Falls after 132-290 steps and a score of 370 against the default's 3,722 suggest the critic is unstable. XQC's stability comes from batch norm combined with weight norm, so this re-enables batch norm and drops the layer norm that replaced it.
+  network_structure1   RESTORED changed: use_batch_norm, use_layer_norm
+      Both seeds fall early and the score is about a tenth of the default, so the normalisation is the likely limit: XQC's critics rely on batch norm (CrossQ-style joint batch statistics) for stable value targets. Re-enable batch norm with weight norm and drop layer
+  replay0              RESTORED changed: use_batch_norm, use_layer_norm
+      The gene scores 370 against about 3,722 for default XQC, and every seed falls early, which points to the network rather than the replay ratio. XQC is designed around batch norm plus weight norm, so this turns batch norm back on, drops layer norm, and keeps eve
+  replay1              RESTORED changed: use_batch_norm, use_layer_norm
+      The gene scores about 10x below default XQC, and both seeds fall early, which points to the normalization setup rather than the replay ratio, so I restore XQC's batch norm in place of layer norm and leave batch_size and updates_per_step as they are.
+  update_rules0        not      changed: policy_delay, tau
+      Episodes fall early (132-290 steps), so the actor never learns to stay upright. With policy_delay=3 the actor gets few updates in 100k steps, so I set policy_delay=1; I also raise tau to 0.01 so the slow target tracks the critic faster.
+  update_rules1        RESTORED changed: use_batch_norm, use_layer_norm
+      The gene scores 370 against about 3,722 for the default, and its policies fall early, which points to its architecture deviations rather than tau or policy_delay. I re-enable batch norm and drop layer norm to restore XQC's well-conditioned BN+WN critic, keepin
+
+B:
+  exploration0         RESTORED changed: init_temperature, use_batch_norm, use_layer_norm
+      All 32 frames are fully black, so they show nothing about gait; the main evidence is the score of 370 against about 3,722 for default XQC, which points to the architecture rather than exploration. I restored XQC's batch norm (dropping the extra layer norm) and
+  exploration1         RESTORED changed: init_temperature, policy_delay, use_batch_norm, use_layer_norm
+      All 32 frames are black, so the frames give no motion evidence; the gap from 370 to about 3,722 points mostly to the critic setup, since XQC relies on batch norm plus weight norm and this gene swapped batch norm for layer norm. I restored batch norm and turned
+  learning_rates0      RESTORED changed: use_batch_norm, use_layer_norm
+      All 32 frames are fully black, so they show nothing about the gait. The only evidence is the score: 370 against about 3,722 for the default, with early falls. That points to the network, not the learning rates: this gene drops XQC's batch norm and uses layer n
+  learning_rates1      RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      All 32 frames are fully black, so they show nothing about gait. The 10x gap to the default (370 vs ~3722) points to the architecture, not the learning rates: this gene turns off batch norm, which XQC's critics depend on. I restore batch norm and drop the added
+  network_size0        RESTORED changed: hidden_dims_actor, hidden_dims_critic, use_batch_norm, use_layer_norm
+      All 32 frames are black, so they show nothing about gait; the clear cause in the config is batch norm being off (layer norm instead), which XQC/CrossQ-style training relies on. I re-enable batch norm and shrink the oversized 4x1024 critic and 4x512 actor to mo
+  network_size1        not      changed: hidden_dims_actor, hidden_dims_critic
+      All 32 frames were blank, so they show nothing about the gait; I shrank the deep 4x1024 critic and 4x512 actor to the shallower 2x512 / 2x256 sizes, which are easier to optimize, to tackle the 10x gap to the default.
+  network_structure0   RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      All 32 frames are fully black, so they show nothing about the gait; the 370 vs 3722 gap most likely comes from dropping XQC's batch norm in favour of layer norm plus skip connections. This restores XQC's batch-norm and weight-norm critic and actor and removes 
+  network_structure1   RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      All 32 frames are blank black, so the low score (370 vs ~3722) is the only evidence; I re-enable XQC's core batch norm (keeping weight norm) and drop the layer-norm and skip-connection substitutes, since XQC's stability relies on BN-normalised critics.
+  replay0              not      changed: batch_size, updates_per_step
+      All 32 frames are black, so they show nothing about gait or falls. I stay with the focus and halve the replay ratio (updates_per_step 2->1) while doubling batch_size (256->512), which keeps compute safely inside the time limit and gives smoother, less overfit 
+  replay1              not      changed: batch_size, updates_per_step
+      All 32 frames are completely black, so they say nothing about the gait. I stay with the replay-ratio/batch focus: updates_per_step goes from 2 to 1 to curb critic overfitting and instability in the BN-free 1024-wide critic, and batch_size doubles to 512 for lo
+  update_rules0        not      changed: policy_delay, tau
+      All 32 frames are completely black, so they show nothing about the gait or the falls; with no visual evidence of another cause I stay with the focus. I cut policy_delay from 3 to 1 so the actor gets three times as many updates in the short 100k-step budget, an
+  update_rules1        not      changed: policy_delay
+      All 32 frames are completely black, so they show nothing about the gait or the falls. With no visual evidence pointing elsewhere I stay with the drawn focus and lower policy_delay from 3 to 1, giving the actor three times as many updates in the short 100k-step
+
+X:
+  exploration0         RESTORED changed: init_temperature, use_batch_norm, use_layer_norm
+      Both seeds fail to balance and fall over within about a second, scoring 10x below default, which points to broken critic learning rather than exploration alone. I re-enable XQC's batch norm in place of layer norm and raise init_temperature from 0.01 to 0.1 so 
+  exploration1         RESTORED changed: hidden_dims_actor, hidden_dims_critic, init_temperature, use_batch_norm, use_layer_norm
+      Both seeds fall forward within about a second, and the score is about a tenth of default XQC, so the main limit looks like the architecture: batch norm is off and layer norm is used instead. XQC's critics depend on batch norm. This restores batch norm plus wei
+  learning_rates0      RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      Score 370 against 3,722 for the default, and both seeds fall over, so learning broke down more deeply than learning rates explain; the likely cause is dropping XQC's batch norm (no BN, plus layer norm and skip connections, on 4x1024 critics). I restore a BN-ba
+  learning_rates1      RESTORED changed: use_batch_norm, use_layer_norm
+      Every seed falls within about a second (torso pitches forward and the walker collapses), so learning fails entirely rather than being slowed by learning rates. Restore XQC's batch-normalized critics and actor (batch norm on, layer norm off), which this gene ha
+  network_size0        RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      The policy never learns to walk and topples in both seeds (370 vs ~3700), which points to a training failure from dropping XQC's batch norm rather than to network size alone. I restore batch norm in place of layer norm and shrink to a standard 2-layer 1024 cri
+  network_size1        RESTORED changed: hidden_dims_actor, hidden_dims_critic, skip_connections, use_batch_norm, use_layer_norm
+      Score 370 against a 3,722 default, and both seeds topple within a second, so training failed broadly rather than network size limiting it. I restore XQC's core batch norm, drop layer norm and skip connections, and shrink the 4-layer 1024/512 nets to 2-layer 51
+  network_structure0   RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      Both seeds fall early (the best seed lunges forward and collapses, the worst tips over within about 1 s), so the agent never learned a stable gait. XQC's critic stability depends on batch norm with weight norm, so I restore batch norm and remove the layer-norm
+  network_structure1   RESTORED changed: skip_connections, use_batch_norm, use_layer_norm
+      Both seeds fall within about a second (they shuffle, then lean and topple), so the critic is not learning useful values; this points to the normalisation structure, which departs from XQC's design. I restore batch norm plus weight norm and turn off layer norm 
+  replay0              RESTORED changed: use_batch_norm, use_layer_norm
+      The policy never learns to walk: the best seed pitches forward into a crawl and the worst seed leans and topples, scoring 370 against about 3,722 for the default, so the problem is the critic rather than the replay ratio. XQC depends on batch-normalized critic
+  replay1              RESTORED changed: use_batch_norm, use_layer_norm
+      Both seeds fall over within about a second, and the score is far below the default, so the problem is the network and not the replay ratio. I put back the batch norm that XQC depends on (CrossQ-style batch statistics), in place of layer norm, and left the repl
+  update_rules0        RESTORED changed: policy_delay, skip_connections, use_batch_norm, use_layer_norm
+      Both seeds barely move: one stands and topples, the other lurches forward and collapses, so neither learned a gait. The likely cause is the critic normalization (layer norm and skip connections replacing XQC's batch norm), so I restore batch+weight norm withou
+  update_rules1        RESTORED changed: use_batch_norm, use_layer_norm
+      Both seeds tip forward and fall within about a second, which looks like the agent barely learned rather than a target or policy-update timing problem, so I left the tau/policy_delay focus alone. The likeliest cause is that this gene replaced XQC's batch norm w

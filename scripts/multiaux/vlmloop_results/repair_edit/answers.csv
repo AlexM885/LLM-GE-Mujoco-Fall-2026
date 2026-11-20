@@ -1,0 +1,1886 @@
+arm,draw,focus,base_request,n_images,cost_usd,answer
+B,exploration0,exploration,20261114T034833_17f3000212,32,0.10860800000000001,"```python
+# reason: All 32 frames are fully black, so they show nothing about gait; the main evidence is the score of 370 against about 3,722 for default XQC, which points to the architecture rather than exploration. I restored XQC's batch norm (dropping the extra layer norm) and also raised init_temperature from 0.01 to 0.1 for more early exploration.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.1,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+B,exploration1,exploration,20261114T062621_df8d20061e,32,0.10890000000000001,"```python
+# reason: All 32 frames are black, so the frames give no motion evidence; the gap from 370 to about 3,722 points mostly to the critic setup, since XQC relies on batch norm plus weight norm and this gene swapped batch norm for layer norm. I restored batch norm and turned off layer norm, and on the focus raised init_temperature from 0.01 to 0.1 and cut policy_delay to 1 for stronger early exploration and faster actor learning within 100k steps.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=1,
+        init_temperature=0.1,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+B,learning_rates0,learning_rates,20261114T034833_0cd54e7cb8,32,0.107456,"```python
+# reason: All 32 frames are fully black, so they show nothing about the gait. The only evidence is the score: 370 against about 3,722 for the default, with early falls. That points to the network, not the learning rates: this gene drops XQC's batch norm and uses layer norm instead, so I restore batch norm (with weight norm) and turn layer norm off.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+B,learning_rates1,learning_rates,20261114T034833_0cd54e7cb8,32,0.0198502,"```python
+# reason: All 32 frames are fully black, so they show nothing about gait. The 10x gap to the default (370 vs ~3722) points to the architecture, not the learning rates: this gene turns off batch norm, which XQC's critics depend on. I restore batch norm and drop the added layer norm and skip connections, leaving the learning rates unchanged.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+B,network_size0,network_size,20261114T163620_6a061ab2b9,32,0.11088,"```python
+# reason: All 32 frames are black, so they show nothing about gait; the clear cause in the config is batch norm being off (layer norm instead), which XQC/CrossQ-style training relies on. I re-enable batch norm and shrink the oversized 4x1024 critic and 4x512 actor to moderate sizes to keep training stable and within the time limit.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512, 512],
+        hidden_dims_actor=[256, 256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+B,network_size1,network_size,20261114T163620_b2ba316fe0,32,0.0173518,"```python
+# reason: All 32 frames were blank, so they show nothing about the gait; I shrank the deep 4x1024 critic and 4x512 actor to the shallower 2x512 / 2x256 sizes, which are easier to optimize, to tackle the 10x gap to the default.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=False,
+        use_weight_norm=True,
+        use_layer_norm=True,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+B,network_structure0,network_structure,20261114T133442_2233a224dc,32,0.101292,"```python
+# reason: All 32 frames are fully black, so they show nothing about the gait; the 370 vs 3722 gap most likely comes from dropping XQC's batch norm in favour of layer norm plus skip connections. This restores XQC's batch-norm and weight-norm critic and actor and removes layer norm and skips.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+B,network_structure1,network_structure,20261114T163620_a10f1753dc,32,0.0132166,"```python
+# reason: All 32 frames are blank black, so the low score (370 vs ~3722) is the only evidence; I re-enable XQC's core batch norm (keeping weight norm) and drop the layer-norm and skip-connection substitutes, since XQC's stability relies on BN-normalised critics.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+B,replay0,replay,20261114T214624_b23af7cdaa,32,0.10902,"```python
+# reason: All 32 frames are black, so they show nothing about gait or falls. I stay with the focus and halve the replay ratio (updates_per_step 2->1) while doubling batch_size (256->512), which keeps compute safely inside the time limit and gives smoother, less overfit critic updates for the wide, non-batch-normed critics.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=512,
+        updates_per_step=1,
+    )
+```"
+B,replay1,replay,20261114T214624_b23af7cdaa,32,0.0170038,"```python
+# reason: All 32 frames are completely black, so they say nothing about the gait. I stay with the replay-ratio/batch focus: updates_per_step goes from 2 to 1 to curb critic overfitting and instability in the BN-free 1024-wide critic, and batch_size doubles to 512 for lower-variance gradients at about the same compute.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=512,
+        updates_per_step=1,
+    )
+```"
+B,update_rules0,update_rules,20261114T084117_81717d9872,32,0.108948,"```python
+# reason: All 32 frames are completely black, so they show nothing about the gait or the falls; with no visual evidence of another cause I stay with the focus. I cut policy_delay from 3 to 1 so the actor gets three times as many updates in the short 100k-step budget, and raised tau from 0.005 to 0.01 so the target critics follow the learning critics more closely.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.01,
+        policy_delay=1,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+B,update_rules1,update_rules,20261114T133442_d30dc4356a,32,0.10514,"```python
+# reason: All 32 frames are completely black, so they show nothing about the gait or the falls. With no visual evidence pointing elsewhere I stay with the drawn focus and lower policy_delay from 3 to 1, giving the actor three times as many updates in the short 100k-step budget, which should help it learn to stay upright; tau stays at 0.005.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=1,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+C,exploration0,exploration,20261114T034833_17f3000212,0,0.044308,"```python
+# reason: Every seed learns to about 350 by 12.5k steps and then stays flat for 90k steps, so the limit is a critic that stops improving, not too little exploration. I switch from layer norm back to XQC's batch norm (the setup the default relies on) and leave the temperature alone.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+C,exploration1,exploration,20261114T062621_df8d20061e,0,0.04564,"```python
+# reason: Returns plateau at about 350 from step 12.5k onward on almost every seed, which looks like early collapse into a poor gait, so I raise init_temperature from 0.01 to 0.1 for more early exploration. I also switch from layer norm to batch norm, which XQC's design relies on, to restore its usual fast critic learning.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.1,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+C,learning_rates0,learning_rates,20261114T034833_0cd54e7cb8,0,0.048116000000000006,"```python
+# reason: Returns plateau near 350 from 12.5k steps onward while the default climbs past 2,500 by 50k, so learning stalls rather than running slow; that points to the critic normalization, not the learning rates. This restores XQC's core batch norm plus weight norm design in place of layer norm with skip connections, with shallower, better-conditioned networks.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+C,learning_rates1,learning_rates,20261114T034833_0cd54e7cb8,0,0.0230272,"```python
+# reason: Every seed plateaus at ~300-400 return from 12.5k steps on, while the default reaches 2.5k by 50k, which points to a broken critic setup rather than the learning rates. So I restore XQC's core batch-norm plus weight-norm conditioning, turning batch norm back on and layer norm off, and leave the widths unchanged.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+C,network_size0,network_size,20261114T163620_6a061ab2b9,0,0.03974,"```python
+# reason: Returns plateau at about 350 from 12.5k steps on, a learning stall that network size alone does not explain, so I restore XQC's batch norm (replacing layer norm). I also shrink the over-deep 4x1024 critic and 4x512 actor to shallower nets that are easier to optimise.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+C,network_size1,network_size,20261114T163620_b2ba316fe0,0,0.015788800000000002,"```python
+# reason: Every seed stalls at about 300-400 from 12.5k steps onward, far below the default, which suggests the normalization setup (no batch norm, layer norm plus skip connections) is crippling learning rather than network size. So I restore XQC's batch-norm and weight-norm style without layer norm or skips, and shrink the networks to a moderate size that is easier to train.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+C,network_structure0,network_structure,20261114T133442_2233a224dc,0,0.039291999999999994,"```python
+# reason: Returns plateau at about 350 from 12.5k steps onward while the default climbs past 2.5k, which suggests the critic is poorly conditioned. XQC relies on batch norm plus weight norm, so this restores batch norm and removes the layer norm and skip connections that replaced it.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+C,network_structure1,network_structure,20261114T163620_a10f1753dc,0,0.0119936,"```python
+# reason: Every seed stalls at about 300-400 return from 12.5k steps on, which looks like a normalisation-driven critic failure rather than a capacity limit. I switch batch norm back on (XQC's core ingredient alongside weight norm) and turn off the layer norm that replaced it.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+C,replay0,replay,20261114T214624_b23af7cdaa,0,0.04188,"```python
+# reason: Every seed plateaus at about 350 from 12.5k steps on, far below the default's climb to about 3.7k, so the limit is the critic normalization rather than the replay ratio. Restore XQC's batch norm plus weight norm (layer norm off), which is its core conditioning mechanism, and leave batch_size and updates_per_step unchanged.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+C,replay1,replay,20261114T214624_b23af7cdaa,0,0.014820799999999999,"```python
+# reason: Every seed stalls near 350 return from 12.5k steps on, while the default climbs to about 3700. That points to a broken critic setup, not a replay-ratio limit, so I restore XQC's batch-norm normalization (BN on, LN off) and keep weight norm and everything else unchanged.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+C,update_rules0,update_rules,20261114T084117_81717d9872,0,0.044708000000000005,"```python
+# reason: Returns plateau near 350 from 12.5k steps onward on every seed (default reaches about 3700), so the cause is the network rather than tau or policy_delay; I restore XQC's core batch-norm plus weight-norm critic in place of layer norm with skip connections.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+C,update_rules1,update_rules,20261114T133442_d30dc4356a,0,0.04158,"```python
+# reason: Returns flatline near 300-400 from 12.5k steps onward, which points to the critic rather than tau or policy_delay, so I left those alone. I restored XQC's batch norm (use_batch_norm=True) and turned off the layer norm that replaced it, since the default with batch norm reaches about 3,700.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+F,exploration0,exploration,20261114T034833_17f3000212,32,0.11990800000000001,"```python
+# reason: Both seeds stand stiffly, then topple forward without ever taking a stride, so the policy has collapsed early onto a ""stand still"" local optimum. I raise init_temperature from 0.01 to 0.1 to keep more early exploration, and restore XQC's native batch norm in place of layer norm, since this run sits 10x below the batch-normalized default.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.1,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+F,exploration1,exploration,20261114T062621_df8d20061e,32,0.11264,"```python
+# reason: The falls look like a policy that never learned a gait: in both seeds the walker topples forward with no recovery. The likeliest cause is that this gene dropped XQC's core batch-norm critic in favour of deep layer-norm and skip-connection stacks, so I restore batch norm plus weight norm on shallower critics and actors. I also raise init_temperature from 0.01 to 0.1 so the policy keeps exploring early instead of collapsing onto the forward lean.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.1,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+F,learning_rates0,learning_rates,20261114T034833_0cd54e7cb8,32,0.109136,"```python
+# reason: All 10 seeds stay far below the default (370 vs ~3722), and both rollouts show the walker leaning forward until it collapses, so the critic is failing on every seed rather than the step size being slightly off; I restore XQC's core batch-norm plus weight-norm design and drop the layer-norm, skip-connection and 4x1024 changes instead of tuning the learning rates.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+F,learning_rates1,learning_rates,20261114T034833_0cd54e7cb8,32,0.029450200000000003,"```python
+# reason: Frames show both seeds falling forward within 130-290 steps, and the score (370 vs ~3,700) means the agent barely learned, so the limit is the critic architecture rather than the learning rates. This restores XQC's batch-norm plus weight-norm conditioning, removes layer norm and skip connections, and drops the 4-layer dims so the XQC default widths apply.
+def get_architecture_kwargs():
+    return dict(
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+F,network_size0,network_size,20261114T163620_6a061ab2b9,32,0.1072,"```python
+# reason: The frames show both seeds barely stepping: they shuffle in place, lean, then collapse, so neither learned a gait. I think the cause is the deep 4x1024 critic with layer norm instead of XQC's batch norm, so I shrink both nets to two layers and restore batch norm in place of layer norm.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+F,network_size1,network_size,20261114T163620_b2ba316fe0,32,0.017231800000000002,"```python
+# reason: The frames show both seeds barely walking: the walker shuffles upright and then folds forward with its legs buckling, and returns are a tenth of the default, so learning has failed outright and network size alone cannot explain it. I restore XQC's batch norm (dropping the layer norm that replaced it) and shrink the oversized 4x1024 critic and 4x512 actor to moderate 2-layer widths, which also cuts training time.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+F,network_structure0,network_structure,20261114T133442_2233a224dc,32,0.106992,"```python
+# reason: Both seeds fail early: the walker pitches forward and its legs fold under it, which looks like a critic that never learned a useful value, so I return to XQC's own normalisation scheme (batch norm plus weight norm, no layer norm, no skip connections). I also cut the networks to two layers, since that shallower setup is what batch-norm critics are tuned for.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024],
+        hidden_dims_actor=[512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+F,network_structure1,network_structure,20261114T163620_a10f1753dc,32,0.0151766,"```python
+# reason: Restore XQC's batch norm (with weight norm) and drop layer norm and skip connections. Without batch norm the critic learns poorly in 100k steps, and the policy only shuffles slowly and then topples; batch norm is the core stabiliser in XQC/CrossQ-style critics.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+F,replay0,replay,20261114T214624_b23af7cdaa,32,0.10788,"```python
+# reason: The policy never learns a gait. Both seeds stand stiffly, shuffle or tangle their legs, and fall forward within 132-290 steps, about 10x below the default, which points to unstable critic learning rather than the replay ratio. I restore XQC's core batch-norm normalization (in place of layer norm) and keep the replay ratio and batch unchanged.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+F,replay1,replay,20261114T214624_b23af7cdaa,32,0.023143800000000006,"```python
+# reason: The policy never learned to walk: in both seeds it stands nearly still and then slumps over, and it scores 10x below the default. That points to unstable critic learning rather than the replay ratio, so I restore XQC's batch-norm critic normalization (batch norm on, layer norm off) and keep every other setting.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+F,update_rules0,update_rules,20261114T084117_81717d9872,32,0.117448,"```python
+# reason: Both seeds fall early with no coherent gait (one topples back on a single stiff leg, the other splits its legs and pitches forward), so the critic learns poorly overall rather than the updates being mis-tuned. I restored XQC's core batch-norm plus weight-norm critic/actor normalization in place of layer norm, which is the main departure from the default.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+F,update_rules1,update_rules,20261114T133442_d30dc4356a,32,0.11082,"```python
+# reason: Both seeds fall early in a forward lean after a few hundred steps, so the policy has barely learned to balance (370 vs ~3700 for default). The likely cause is that this gene dropped XQC's core batch-norm critic/actor normalization in favour of layer norm, so I restore use_batch_norm=True and use_layer_norm=False rather than tuning tau/policy_delay.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+K,exploration0,exploration,20261114T034833_17f3000212,0,0.039272,"```python
+# reason: The gene scores 370 against about 3,722 for the default, and every policy falls early, which points to a learning collapse rather than an exploration problem, so I changed the architecture instead of init_temperature. I turned batch norm back on and turned off layer norm and skip connections, because XQC's stable critics depend on the batch-norm plus weight-norm design that this gene had removed.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+K,exploration1,exploration,20261114T062621_df8d20061e,0,0.040723999999999996,"```python
+# reason: Score is 370 vs about 3,722 for default XQC, and every seed falls early, so this is a broad learning failure, not a weak gait; the most likely cause is that batch norm (XQC's core critic stabilizer) is turned off and replaced by layer norm, so I restore batch norm plus weight norm. I also raise init_temperature from 0.01 to 0.1 for stronger early exploration, but this cannot be checked against the evidence and is the secondary change.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.1,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+K,learning_rates0,learning_rates,20261114T034833_0cd54e7cb8,0,0.04426,"```python
+# reason: Within the learning-rate focus, I raised actor_lr and critic_lr and decay less toward lr_end, so the delayed actor (policy_delay=3) and the deep critic learn faster in 100k steps, given policies that fall within 130-290 steps. The bigger gap to the default (370 vs about 3722) probably comes from the architecture, mainly batch norm being off, so that is the next thing to test.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0006,
+        critic_lr=0.0005,
+        temp_lr=0.0003,
+        lr_end=0.0001,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+K,learning_rates1,learning_rates,20261114T034833_0cd54e7cb8,0,0.0187278,"```python
+# reason: The learning rates are standard and fine, but the gene scores 370 against 3722 for default and falls within 132-290 steps, a near-total failure; the likely cause is the architecture, which drops batch norm (the core of XQC's well-conditioned critic) for layer norm, skips and very deep, wide nets. I restore batch norm with weight norm, turn layer norm and skips off and use moderate 2-layer widths.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+K,network_size0,network_size,20261114T163620_6a061ab2b9,0,0.036264,"```python
+# reason: The gene scores about 10x below default XQC and its policies fall within 130-290 steps, which points to missing batch norm (XQC's core stabilizer) more than to network size. I re-enable batch norm, drop layer norm and skip connections, and shrink the oversized 4-layer nets to moderate 2-layer widths.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+K,network_size1,network_size,20261114T163620_b2ba316fe0,0,0.0154894,"```python
+# reason: The score is ten times below the default and every seed falls early, which suggests broken learning rather than a capacity limit. I re-enable batch norm (XQC's core stabilizer for its critic) in place of layer norm, and shrink the 4-layer actor to a lighter 3x256 MLP so policy updates are less brittle.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[256, 256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+K,network_structure0,network_structure,20261114T133442_2233a224dc,0,0.034896,"```python
+# reason: Falls after 132-290 steps and a score of 370 against the default's 3,722 suggest the critic is unstable. XQC's stability comes from batch norm combined with weight norm, so this re-enables batch norm and drops the layer norm that replaced it.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+K,network_structure1,network_structure,20261114T163620_a10f1753dc,0,0.0140742,"```python
+# reason: Both seeds fall early and the score is about a tenth of the default, so the normalisation is the likely limit: XQC's critics rely on batch norm (CrossQ-style joint batch statistics) for stable value targets. Re-enable batch norm with weight norm and drop layer norm, which replaced it.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+K,replay0,replay,20261114T214624_b23af7cdaa,0,0.035084,"```python
+# reason: The gene scores 370 against about 3,722 for default XQC, and every seed falls early, which points to the network rather than the replay ratio. XQC is designed around batch norm plus weight norm, so this turns batch norm back on, drops layer norm, and keeps every XQC hyperparameter unchanged.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+K,replay1,replay,20261114T214624_b23af7cdaa,0,0.0186414,"```python
+# reason: The gene scores about 10x below default XQC, and both seeds fall early, which points to the normalization setup rather than the replay ratio, so I restore XQC's batch norm in place of layer norm and leave batch_size and updates_per_step as they are.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+K,update_rules0,update_rules,20261114T084117_81717d9872,0,0.038732,"```python
+# reason: Episodes fall early (132-290 steps), so the actor never learns to stay upright. With policy_delay=3 the actor gets few updates in 100k steps, so I set policy_delay=1; I also raise tau to 0.01 so the slow target tracks the critic faster.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.01,
+        policy_delay=1,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+K,update_rules1,update_rules,20261114T133442_d30dc4356a,0,0.040804,"```python
+# reason: The gene scores 370 against about 3,722 for the default, and its policies fall early, which points to its architecture deviations rather than tau or policy_delay. I re-enable batch norm and drop layer norm to restore XQC's well-conditioned BN+WN critic, keeping all other settings unchanged.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+N,exploration0,exploration,20261114T034833_17f3000212,0,0.028128,"```python
+# reason: Raised init_temperature from 0.01 to 0.05 to encourage more exploration early in the short 100k-step budget, which should help Walker2d find stable gaits; automatic temperature tuning can still lower it once the policy improves.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.05,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+N,exploration1,exploration,20261114T062621_df8d20061e,0,0.031760000000000004,"```python
+# reason: Cut init_temperature tenfold from 0.01 to 0.001, so early actions are less noisy and the walker falls less often in a 100k-step budget; auto-tuning can still raise entropy later if needed.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.001,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+N,learning_rates0,learning_rates,20261114T034833_0cd54e7cb8,0,0.029036,"```python
+# reason: Raised critic_lr to 6e-4 and actor_lr to 4.5e-4, and raised lr_end to 1e-4 so the schedule decays less. Weight-normed, layer-normed nets tolerate faster steps, and the short 100k-step budget rewards quicker early learning without the late-stage learning rate collapsing.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.00045,
+        critic_lr=0.0006,
+        temp_lr=0.0003,
+        lr_end=0.0001,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+N,learning_rates1,learning_rates,20261114T034833_0cd54e7cb8,0,0.0079482,"```python
+# reason: Raised critic_lr to 5e-4 and actor_lr to 4e-4 to learn faster within the short 100k-step budget, which the layer- and weight-normalized nets should tolerate. Also raised lr_end to 1e-4 so the schedule does not decay too steeply while the walker gait is still improving late in training.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0004,
+        critic_lr=0.0005,
+        temp_lr=0.0003,
+        lr_end=0.0001,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+N,network_size0,network_size,20261114T163620_6a061ab2b9,0,0.029720000000000003,"```python
+# reason: Trim the critic from four to three 1024-wide layers and the actor from 4x512 to 3x384, because shallower nets usually learn faster and more stably from only 100k samples. This also keeps the actor's parameter count modest and cuts training time.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024],
+        hidden_dims_actor=[384, 384, 384],
+        n_critics=2,
+        use_batch_norm=False,
+        use_weight_norm=True,
+        use_layer_norm=True,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+N,network_size1,network_size,20261114T163620_b2ba316fe0,0,0.012829799999999999,"```python
+# reason: Shrank the actor from 4x512 to 3x256 and left the 4x1024 critic unchanged, so model capacity stays in the critic, where the value estimates of off-policy learning depend on it. The smaller actor cuts parameters about sevenfold and may adapt faster and more stably over the short 100k-step budget, which could help Walker2d stay upright.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[256, 256, 256],
+        n_critics=2,
+        use_batch_norm=False,
+        use_weight_norm=True,
+        use_layer_norm=True,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+N,network_structure0,network_structure,20261114T133442_2233a224dc,0,0.029452,"```python
+# reason: Switch the critic/actor normalisation from layer norm to batch norm combined with weight norm, the configuration XQC was designed around, to get better-conditioned critic updates for Walker2d's high update-to-data training; widths and skip connections stay the same.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+N,network_structure1,network_structure,20261114T163620_a10f1753dc,0,0.0076146,"```python
+# reason: Switch from layer norm back to XQC's batch norm (with weight norm), the combination the method relies on for well-conditioned critic training at high update ratios; layer norm is turned off so the two normalisers are not stacked.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+N,replay0,replay,20261114T214624_b23af7cdaa,0,0.03502,"```python
+# reason: Raise the replay ratio from 2 to 3 updates per step for better sample efficiency over the 100k-step budget, and lower batch_size to 192 so the compute per environment step only grows from 512 to 576 samples and stays well within the time limit with the 1024-wide critic.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=192,
+        updates_per_step=3,
+    )
+```"
+N,replay1,replay,20261114T214624_b23af7cdaa,0,0.0203818,"```python
+# reason: Raised batch_size from 256 to 384 and kept updates_per_step at 2, so each gradient step is less noisy for the wide layer-normed critics. Raising updates_per_step with 1024-wide critics risks the time limit.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=384,
+        updates_per_step=2,
+    )
+```"
+N,update_rules0,update_rules,20261114T084117_81717d9872,0,0.029227999999999997,"```python
+# reason: Raised tau from 0.005 to 0.01 and lowered policy_delay from 3 to 2 so the targets track the normalized critics faster and the actor updates more often, which should speed up learning a stable gait within the short 100k-step budget.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.01,
+        policy_delay=2,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+N,update_rules1,update_rules,20261114T133442_d30dc4356a,0,0.02674,"```python
+# reason: Lower policy_delay from 3 to 2 so the actor updates more often in the short 100k-step budget, which should speed policy improvement on Walker2d; tau stays at 0.005 to keep target stability.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=2,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+P,exploration0,exploration,20261114T034833_17f3000212,1,0.039444,"```python
+# reason: Every seed stays flat near 300-400 while the default climbs past 3000, which points to a systematic architecture failure rather than an exploration problem. This restores XQC's batch-norm plus weight-norm design, drops the layer norm and skip connections, and shrinks the networks to moderate sizes so the actor stays small.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+P,exploration1,exploration,20261114T062621_df8d20061e,1,0.042556,"```python
+# reason: Every seed flatlines near 350 from the first evaluation while the default climbs, which points to the architecture (no batch norm, deep 4x1024 layer-norm/skip stack) rather than exploration, so I restore XQC-style batch norm plus weight norm on shallower 2-layer networks. init_temperature is left unchanged so this one cause can be tested.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+P,learning_rates0,learning_rates,20261114T034833_0cd54e7cb8,1,0.042832,"```python
+# reason: Every seed stalls near 300-400 from 15k steps on, and the learning rates are already standard, so the limit looks architectural rather than the LR schedule. I restore XQC's core batch-norm plus weight-norm critic, drop layer norm and skip connections, and use moderate 2-layer widths that train well.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+P,learning_rates1,learning_rates,20261114T034833_0cd54e7cb8,1,0.0126656,"```python
+# reason: Every seed plateaus at about 370 from step 12k, a full failure to learn rather than a learning-rate issue, so I restore XQC's batch-norm critic design (batch norm on, layer norm and skip connections off). I also use smaller 512-wide networks to stay within the time limit.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512, 512, 512],
+        hidden_dims_actor=[256, 256, 256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+P,network_size0,network_size,20261114T163620_6a061ab2b9,1,0.041296,"```python
+# reason: Every seed stalls near 350, the return from just standing, while the default climbs past 3000; that points to the missing batch norm XQC relies on, not to capacity, so I restore batch norm (layer norm off). I also shrink the critic to 512-wide and the actor to 256-wide to keep compute and actor size reasonable.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512, 512, 512],
+        hidden_dims_actor=[256, 256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+P,network_size1,network_size,20261114T163620_b2ba316fe0,1,0.017487200000000005,"```python
+# reason: Every seed flatlines near 370 from the first evaluation, which points to an optimization failure (batch norm off, layer norm on, very deep 4x1024 skip nets) rather than to network size alone. I restore XQC's batch-norm and weight-norm setup and shrink to moderate 3-layer critic and 2-layer actor MLPs so the conditioning XQC relies on works again.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+P,network_structure0,network_structure,20261114T133442_2233a224dc,1,0.038868,"```python
+# reason: Every seed flatlines near 350 while the default climbs past 3,700, so this gene's normalisation (LayerNorm plus skips, no BatchNorm) breaks XQC's learning. I restore XQC's batch norm with weight norm and drop LayerNorm and the skip connections.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+P,network_structure1,network_structure,20261114T163620_a10f1753dc,1,0.011911999999999999,"```python
+# reason: Every seed stalls near 370 while the default XQC configuration climbs to about 3,700, so this normalisation setup (layer norm plus skip connections, no batch norm) prevents learning. Restore XQC's batch-norm-plus-weight-norm design: turn batch norm on and turn off layer norm and the skip connections.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+P,replay0,replay,20261114T214624_b23af7cdaa,1,0.041856,"```python
+# reason: Every seed sits flat near 370 from 15k steps on, while the default climbs, which points to a structural fault rather than to the replay ratio; XQC is built around batch norm, which this gene disables (layer norm instead), so I restore use_batch_norm=True and turn layer norm off, keeping widths and the replay settings unchanged.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+P,replay1,replay,20261114T214624_b23af7cdaa,1,0.0152592,"```python
+# reason: All 10 seeds stall at about 350 from the start, while the default climbs past 3,000, so the limit looks structural (normalization), not a replay-ratio problem. Restore XQC's batch norm and turn off layer norm, keeping widths and the replay settings unchanged.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+P,update_rules0,update_rules,20261114T084117_81717d9872,1,0.041743999999999996,"```python
+# reason: Every seed stalls at about 370 from the first evaluation, which points to the network rather than tau or policy_delay, so I restored XQC's core normalization (batch norm with weight norm, no layer norm or skip connections) and used moderate widths. The update settings stay unchanged.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+P,update_rules1,update_rules,20261114T133442_d30dc4356a,1,0.044796,"```python
+# reason: Every seed is stuck flat near 350 while the default climbs past 3,700, which points to a structural cause rather than tau or policy_delay. So I restore batch norm in place of layer norm, matching XQC's batch-norm/weight-norm design.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+S,exploration0,exploration,20261114T034833_17f3000212,0,0.037732,"```python
+# reason: The score of 370 is about 10x below the default, which points to the structural change rather than the temperature, so I restored XQC's batch-normalized critic (use_batch_norm=True) and dropped layer norm. XQC's stability depends on batch norm, and without it this gene fails.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+S,exploration1,exploration,20261114T062621_df8d20061e,0,0.037024,"```python
+# reason: Raised init_temperature tenfold from 0.01 to 0.1. With a temperature this low the policy collapses early and explores too little to find a stable gait in 100k steps, and the auto-tuned temperature can then decay it as it learns.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.1,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+S,learning_rates0,learning_rates,20261114T034833_0cd54e7cb8,0,0.043859999999999996,"```python
+# reason: The score of 370 is about a tenth of the default's, which looks like training is unstable. This gene's critic is deep and wide (4x1024) with no batch norm, and is updated twice per environment step, so I cut actor_lr and critic_lr from 3e-4 to 1e-4 and lr_end to 1e-5 to steady critic learning and the policy updates that depend on it.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0001,
+        critic_lr=0.0001,
+        temp_lr=0.0003,
+        lr_end=1e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+S,learning_rates1,learning_rates,20261114T034833_0cd54e7cb8,0,0.0205508,"```python
+# reason: Learning rates only, per the focus: raise critic_lr to 5e-4 and lr_end to 1e-4 so the deep LayerNorm/skip critic keeps learning at a useful rate through the short 100k-step budget. Without per-seed training curves this is a guess; the 10x gap to the default more likely comes from dropping XQC's batch-norm critic, which this mutation does not touch.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0005,
+        temp_lr=0.0003,
+        lr_end=0.0001,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+S,network_size0,network_size,20261114T163620_6a061ab2b9,0,0.034844,"```python
+# reason: Shrank the critic from 4x1024 to 2x512 and the actor from 4x512 to 2x256. With batch norm off, a deep, wide ensemble is likely poorly conditioned and slow to fit within 100k steps, and the score of 370 against about 3,722 for the default suggests this.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=False,
+        use_weight_norm=True,
+        use_layer_norm=True,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+S,network_size1,network_size,20261114T163620_b2ba316fe0,0,0.0151124,"```python
+# reason: Shrink the oversized 4-layer networks (1024-wide critic, 512-wide actor) to standard 2-layer sizes, critic [512, 512] and actor [256, 256], since deep wide nets without batch norm likely train unstably and slowly in 100k steps. This also cuts compute time and actor parameter count.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=False,
+        use_weight_norm=True,
+        use_layer_norm=True,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+S,network_structure0,network_structure,20261114T133442_2233a224dc,0,0.034156,"```python
+# reason: Re-enable batch norm, which XQC's critics depend on. Switch off layer norm and skip connections to return to the default normalisation structure, since dropping batch norm is the likely cause of the 370 vs ~3,722 gap.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+S,network_structure1,network_structure,20261114T163620_a10f1753dc,0,0.0145172,"```python
+# reason: Turning off batch norm (with layer norm and skip connections in its place) most likely explains the collapse from about 3,722 to 370, since XQC's critics are designed around batch norm plus weight norm. This change restores that normalisation (BN on, LN off, no skip connections) and keeps the other settings.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+S,replay0,replay,20261114T214624_b23af7cdaa,0,0.038164000000000003,"```python
+# reason: Score is 370 against about 3,722 for default XQC, a gap too large to come from replay ratio or batch size; the likely cause is that batch norm, central to XQC's critic conditioning, is disabled. Re-enable use_batch_norm and leave everything else unchanged.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=True,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+S,replay1,replay,20261114T214624_b23af7cdaa,0,0.0193644,"```python
+# reason: Lowered updates_per_step from 2 to 1, the replay ratio XQC is designed for, because the score of 370 against the default's 3722 suggests unstable critic learning in this deep 1024-wide critic without batch norm. Halving the update rate also cuts training time and keeps the gene well inside the time limit.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=1,
+    )
+```"
+S,update_rules0,update_rules,20261114T084117_81717d9872,0,0.044352,"```python
+# reason: Within the target/policy-update focus, set policy_delay to 1 so the actor updates on every critic step instead of every third (twice per env step at UTD 2), and raise tau to 0.01 so targets track faster; both should speed the slow learning behind the 370 return.
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.01,
+        policy_delay=1,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+S,update_rules1,update_rules,20261114T133442_d30dc4356a,0,0.048084,"```python
+# reason: The 370 vs 3,722 gap points mainly to the normalization, not tau or policy_delay: XQC is built around batch norm (with weight norm) in a CrossQ-style setup without target networks, and this gene swapped batch norm for layer norm while keeping a slow Polyak target. I re-enable batch norm, drop layer norm and set tau=1.0 to restore that no-target-network regime, leaving everything else unchanged.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=1.0,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+V,exploration0,exploration,20261114T034833_17f3000212,33,0.111868,"```python
+# reason: Every seed flatlines near 370 from 12k steps on, and the frames show stiff, legs-together leaning until the robot falls, with no gait learned. That points to stalled critic learning rather than too little exploration, so I re-enable batch norm (XQC's key ingredient) in place of layer norm and keep the rest unchanged.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+V,exploration1,exploration,20261114T062621_df8d20061e,33,0.11399999999999999,"```python
+# reason: Every seed plateaus near 350 by about 15k steps, and the frames show a policy that barely steps, leans forward and topples, so it settled into ""stand and fall"" without exploring gaits. I raise init_temperature tenfold to 0.1 for more exploration, and restore XQC's batch norm in place of layer norm, since the critic conditioning without it likely stalls learning.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.1,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+V,learning_rates0,learning_rates,20261114T034833_0cd54e7cb8,33,0.111436,"```python
+# reason: All 10 seeds flatline near 370 from about 12k steps on, and the rollouts show a policy that only stands and slowly topples. That points to the critic architecture rather than the learning rates, so I restore XQC's batch-normalized design (batch norm plus weight norm, no layer norm or skip connections) with moderate widths.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+V,learning_rates1,learning_rates,20261114T034833_0cd54e7cb8,33,0.0265952,"```python
+# reason: All 10 seeds plateau near 350 from about 20k steps while the default climbs to about 3700, and the frames show the walker standing nearly still and toppling forward with no gait. That points to a critic that does not learn the value of forward motion, not to the learning rates, so I restore XQC's core batch-norm critic/actor (CrossQ-style), drop layer norm and skip connections, and raise the initial temperature for more exploration.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.1,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+V,network_size0,network_size,20261114T163620_6a061ab2b9,33,0.11166,"```python
+# reason: Every seed plateaus near 370 while the default climbs to about 3700, and both policies only lean and topple without forming a gait, which points to a normalization failure rather than too little capacity. I restore XQC's batch norm in place of layer norm and shrink the oversized 4x1024 critic and 4x512 actor to moderate 3-layer nets that train stably with BN.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512, 512],
+        hidden_dims_actor=[256, 256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+V,network_size1,network_size,20261114T163620_b2ba316fe0,33,0.018556800000000002,"```python
+# reason: Every seed stalls near 370 from 20k steps on, and both policies only stand and then topple slowly instead of walking, so the limit is the critic setup rather than network capacity. This restores batch norm, which XQC relies on, drops the layer-norm, skip-connection and 4-layer stack, and returns to moderate widths.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+V,network_structure0,network_structure,20261114T133442_2233a224dc,33,0.109492,"```python
+# reason: Every seed plateaus near 370 and the frames show the policy only standing and leaning until it falls, never walking, so the critic is not learning. I restore XQC's batch norm on top of weight norm and drop the added layer norm and skip connections, because batch norm is the core of XQC's critic conditioning and probably the cause of this stall.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+V,network_structure1,network_structure,20261114T163620_a10f1753dc,33,0.020601599999999998,"```python
+# reason: Every seed stalls at ~350 from about 12k steps, far below the default's ~3700, and the frames show the walker leaning and falling without ever forming a gait, so the critic looks unable to learn useful values. I am restoring XQC's batch-norm (CrossQ-style) critic and actor normalisation, keeping weight norm and dropping layer norm and skip connections, which I suspect broke the BN-based value learning.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+V,replay0,replay,20261114T214624_b23af7cdaa,33,0.11528000000000001,"```python
+# reason: All seeds stall near 300-450 from about 12k steps on, and the policies lean and shuffle until they fall, so learning has collapsed rather than slowed and the replay ratio is unlikely to be the cause. I re-enable batch norm (the XQC design: batch norm plus weight norm) in place of layer norm and keep everything else fixed.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+V,replay1,replay,20261114T214624_b23af7cdaa,33,0.0181888,"```python
+# reason: Every seed plateaus at about 370 from 12k steps on, and the frames show the walker freezing and then toppling instead of stepping, so the limit looks structural rather than the replay ratio. Restore XQC's batch norm (in place of layer norm), which its critic relies on for stable learning, and keep everything else the same.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+V,update_rules0,update_rules,20261114T084117_81717d9872,33,0.122708,"```python
+# reason: All 10 seeds stall near 300-450 while the default climbs to ~3700, and the frames show the walkers just leaning and collapsing forward, so the limit is likely the critic architecture rather than tau or policy_delay. I re-enable XQC's batch norm (used by its CrossQ-style joint forward pass) and drop the layer norm and skip connections that replaced it, keeping widths and update settings unchanged to isolate this change.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+V,update_rules1,update_rules,20261114T133442_d30dc4356a,33,0.11195999999999999,"```python
+# reason: Every seed stalls near 350 and falls within 100-300 steps, while the default keeps improving. That points to the architecture, not tau or policy_delay: this gene turned off batch norm, which XQC's critic is built around. Re-enable batch norm and drop the layer norm that replaced it, keeping all other settings.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+X,exploration0,exploration,20261114T034833_17f3000212,32,0.107852,"```python
+# reason: Both seeds fail to balance and fall over within about a second, scoring 10x below default, which points to broken critic learning rather than exploration alone. I re-enable XQC's batch norm in place of layer norm and raise init_temperature from 0.01 to 0.1 so the agent explores more broadly early on.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.1,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+X,exploration1,exploration,20261114T062621_df8d20061e,32,0.11296400000000001,"```python
+# reason: Both seeds fall forward within about a second, and the score is about a tenth of default XQC, so the main limit looks like the architecture: batch norm is off and layer norm is used instead. XQC's critics depend on batch norm. This restores batch norm plus weight norm without layer norm, narrows the networks to keep updates fast, and raises init_temperature from 0.01 to 0.1 for more exploration early in training.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512, 512, 512],
+        hidden_dims_actor=[256, 256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.1,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+X,learning_rates0,learning_rates,20261114T034833_0cd54e7cb8,32,0.11342,"```python
+# reason: Score 370 against 3,722 for the default, and both seeds fall over, so learning broke down more deeply than learning rates explain; the likely cause is dropping XQC's batch norm (no BN, plus layer norm and skip connections, on 4x1024 critics). I restore a BN-based compact architecture and let policy_delay and init_temperature fall back to XQC defaults, since the very low 0.01 temperature can starve early exploration.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+X,learning_rates1,learning_rates,20261114T034833_0cd54e7cb8,32,0.0192538,"```python
+# reason: Every seed falls within about a second (torso pitches forward and the walker collapses), so learning fails entirely rather than being slowed by learning rates. Restore XQC's batch-normalized critics and actor (batch norm on, layer norm off), which this gene had removed.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+X,network_size0,network_size,20261114T163620_6a061ab2b9,32,0.109424,"```python
+# reason: The policy never learns to walk and topples in both seeds (370 vs ~3700), which points to a training failure from dropping XQC's batch norm rather than to network size alone. I restore batch norm in place of layer norm and shrink to a standard 2-layer 1024 critic and 2-layer 256 actor to keep optimization stable and the actor small.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+X,network_size1,network_size,20261114T163620_b2ba316fe0,32,0.0145554,"```python
+# reason: Score 370 against a 3,722 default, and both seeds topple within a second, so training failed broadly rather than network size limiting it. I restore XQC's core batch norm, drop layer norm and skip connections, and shrink the 4-layer 1024/512 nets to 2-layer 512/256 nets that train stably.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[512, 512],
+        hidden_dims_actor=[256, 256],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+X,network_structure0,network_structure,20261114T133442_2233a224dc,32,0.102716,"```python
+# reason: Both seeds fall early (the best seed lunges forward and collapses, the worst tips over within about 1 s), so the agent never learned a stable gait. XQC's critic stability depends on batch norm with weight norm, so I restore batch norm and remove the layer-norm and skip-connection substitutes that are missing it.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+X,network_structure1,network_structure,20261114T163620_a10f1753dc,32,0.0138002,"```python
+# reason: Both seeds fall within about a second (they shuffle, then lean and topple), so the critic is not learning useful values; this points to the normalisation structure, which departs from XQC's design. I restore batch norm plus weight norm and turn off layer norm and skip connections to recover XQC's well-conditioned critic.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+```"
+X,replay0,replay,20261114T214624_b23af7cdaa,32,0.10792399999999999,"```python
+# reason: The policy never learns to walk: the best seed pitches forward into a crawl and the worst seed leans and topples, scoring 370 against about 3,722 for the default, so the problem is the critic rather than the replay ratio. XQC depends on batch-normalized critics, so I re-enable batch norm in place of layer norm and leave the replay ratio and batch size unchanged.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+X,replay1,replay,20261114T214624_b23af7cdaa,32,0.0193874,"```python
+# reason: Both seeds fall over within about a second, and the score is far below the default, so the problem is the network and not the replay ratio. I put back the batch norm that XQC depends on (CrossQ-style batch statistics), in place of layer norm, and left the replay ratio and batch size unchanged.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+```"
+X,update_rules0,update_rules,20261114T084117_81717d9872,32,0.115172,"```python
+# reason: Both seeds barely move: one stands and topples, the other lurches forward and collapses, so neither learned a gait. The likely cause is the critic normalization (layer norm and skip connections replacing XQC's batch norm), so I restore batch+weight norm without layer norm or skips, and use policy_delay=2 so the actor updates more often.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=False,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=2,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
+X,update_rules1,update_rules,20261114T133442_d30dc4356a,32,0.111404,"```python
+# reason: Both seeds tip forward and fall within about a second, which looks like the agent barely learned rather than a target or policy-update timing problem, so I left the tau/policy_delay focus alone. The likeliest cause is that this gene replaced XQC's batch norm with layer norm, so I restore batch norm (with weight norm) and turn layer norm off.
+def get_architecture_kwargs():
+    return dict(
+        hidden_dims_critic=[1024, 1024, 1024, 1024],
+        hidden_dims_actor=[512, 512, 512, 512],
+        n_critics=2,
+        use_batch_norm=True,
+        use_weight_norm=True,
+        use_layer_norm=False,
+        pre_activation_bn=False,
+        normalize_last_layer=False,
+        skip_connections=True,
+    )
+
+def get_xqc_kwargs():
+    return dict(
+        actor_lr=0.0003,
+        critic_lr=0.0003,
+        temp_lr=0.0003,
+        lr_end=3e-05,
+        tau=0.005,
+        policy_delay=3,
+        init_temperature=0.01,
+        weight_decay=0.0,
+        batch_size=256,
+        updates_per_step=2,
+    )
+```"
