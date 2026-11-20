@@ -31,6 +31,7 @@ to the LLM and evaluation jobs, so every process of a run agrees.
     GENE_CAPTURE           LLMGE_GENE_CAPTURE          on | off: every XQC gene job films its best and worst seed
     (src/mutation_evidence.py) LLMGE_EVIDENCE_REFERENCE  gene id whose seeds are drawn in grey in the evidence plot
     (src/llm_mutation.py)      LLMGE_EVIDENCE_BELOW      evidence only for parents scoring below this return (triage)
+    (src/mutation_evidence.py) LLMGE_EVIDENCE_PARTS      comma list of default, table, plot, frames (default: plot,frames)
 
 On/off variables accept 1/0, true/false, yes/no, on/off.
 

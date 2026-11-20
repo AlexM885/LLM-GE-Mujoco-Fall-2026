@@ -513,3 +513,43 @@ Predictions: K and B restore in at least 9 of 12 (the captions say the walker
 falls), so F's 12 of 12 does not show that the frames were read. X is the test
 of vision: X clearly above S (5 of 12) means the images alone carry the
 information; X at S's level means they do not.
+
+## Repair test on broken genes of several kinds (2026-11-20, written before any parent was trained)
+
+Everything so far rests on one broken gene. This test makes more, the way a
+mutation could: `make_faults.py` takes two genes that train well (A =
+`...TIFH2W`, 4,162, near the default; B = `...hW6R1L`, 3,997, several
+non-default settings) and changes one setting to a legal but harmful value, 14
+faults per base (batch norm off, layer norm for batch norm, weight norm off,
+actor or critic learning rate at 1e-2 or 1e-6, initial temperature 10, tau 1,
+policy delay 10, 8-unit actor, 16-unit critic, batch size 16, final learning
+rate 1e-2). The 28 parents train like any gene (10 seeds x 100k steps, with
+capture). Whether a fault breaks training is not assumed: the test keeps the
+parents that score below 2,250 (the triage threshold), at most 10, one per
+fault first (`repairtest.sbatch`).
+
+Each kept parent is mutated with the loop's operator, 4 draws per arm, same
+stock template and focus in every arm of a draw:
+
+| arm | evidence in the prompt |
+|---|---|
+| N | none |
+| S | the parent's score and the default's score |
+| C | S + every seed's evaluation returns as numbers |
+| V | S + curve plot + frames of the best and worst seed |
+
+Outcomes, fixed now:
+1. **Edit** (all 16 children per parent, no training): the child moves the
+   faulty setting back. Booleans and layer lists: equal to the base's value
+   (lists: total units nearer the base's than the fault's, on a log scale);
+   numbers: nearer the base's value than the fault's on a log scale.
+2. **Score** (the first 2 draws of every arm are trained, 10 seeds x 100k
+   steps): the child scores at least 3,000; and child minus parent. A child
+   that hits the time limit counts as not repaired, with its parent's score.
+
+Contrasts: V vs N (does evidence repair), C vs V (numbers against pictures),
+S vs C and S vs V (is one line enough). Tested by permuting arm labels within
+parent and draw; the per-fault table is reported whatever the tests say.
+Predictions from the one-gene test: N reverts only when its focus happens to
+name the faulty setting (about 1 draw in 6); C and V revert in most draws and
+do not differ; S lies between.

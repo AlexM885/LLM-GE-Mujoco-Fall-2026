@@ -3,8 +3,8 @@
 # parent once per arm and draw with the loop's own operator (src/llm_mutation.py,
 # gene scope, through the LLM spool), then train the children of TRAIN_ARMS.
 #
-#   TEST_NAME=repair [ARMS="N S C V"] [TRAIN_ARMS="N S V"] [DRAW_FROM=0] [DRAW_TO=3] \
-#   [TRAIN_DRAWS=2] [BROKEN_BELOW=2250] [MAX_PARENTS=16] [CHILD_PREFIX=rc] \
+#   TEST_NAME=repair [ARMS="N S C V"] [TRAIN_ARMS="N S C V"] [DRAW_FROM=0] [DRAW_TO=3] \
+#   [TRAIN_DRAWS=2] [BROKEN_BELOW=2250] [MAX_PARENTS=10] [CHILD_PREFIX=rc] \
 #       sbatch --export=ALL scripts/multiaux/repairtest.sbatch
 #
 # Parents: the genes of $TEST/faults.tsv (make_faults.py) that were trained
@@ -31,7 +31,7 @@
 #SBATCH -p ice-cpu
 #SBATCH -c 4
 #SBATCH --mem=16G
-#SBATCH -t 6:00:00
+#SBATCH -t 16:00:00
 #SBATCH --output=multiaux-%x-%j.out
 set -uo pipefail
 MULTIAUX_ROOT="${MULTIAUX_ROOT:-/storage/ice1/5/8/nsani3/multiaux}"
@@ -39,9 +39,9 @@ MULTIAUX_REPO="${MULTIAUX_REPO:-$MULTIAUX_ROOT/repo}"
 cd "$MULTIAUX_REPO" || exit 1
 TEST="$MULTIAUX_ROOT/vlmloop/${TEST_NAME:-repair}"
 PREFIX="${CHILD_PREFIX:-rc}"
-ARMS="${ARMS:-N S C V}"; TRAIN_ARMS="${TRAIN_ARMS:-N S V}"
+ARMS="${ARMS:-N S C V}"; TRAIN_ARMS="${TRAIN_ARMS:-N S C V}"
 DRAW_FROM="${DRAW_FROM:-0}"; DRAW_TO="${DRAW_TO:-3}"; TRAIN_DRAWS="${TRAIN_DRAWS:-2}"
-BROKEN_BELOW="${BROKEN_BELOW:-2250}"; MAX_PARENTS="${MAX_PARENTS:-16}"
+BROKEN_BELOW="${BROKEN_BELOW:-2250}"; MAX_PARENTS="${MAX_PARENTS:-10}"
 MODELS=sota/XQC/llmge/models
 RESULTS=sota/XQC/llmge/results
 [ -f "$TEST/faults.tsv" ] || { echo "no $TEST/faults.tsv (make_faults.py)" >&2; exit 1; }
@@ -172,6 +172,8 @@ while read -r gene; do
     [ -n "$gene" ] || continue
     grep -q " $gene\$" "$TEST/jobs.txt" && continue
     [ -f "$RESULTS/${gene}_results.csv" ] && continue
+    # The account may hold 50 submitted jobs: wait for room.
+    while [ "$(squeue -u "$USER" -h 2>/dev/null | wc -l)" -ge "${MAX_QUEUED:-44}" ]; do sleep 120; done
     id=$(GENE_ID="$gene" TIMESTEPS="$XQC_EVAL_TIMESTEPS" NUM_SEEDS="$XQC_EVAL_SEEDS" \
          sbatch --parsable --export=ALL -t "${LLMGE_GENE_TIME:-2:30:00}" \
                 ${LLMGE_GENE_CONSTRAINT:+-C "$LLMGE_GENE_CONSTRAINT"} -c "${LLMGE_GENE_CPUS:-4}" \

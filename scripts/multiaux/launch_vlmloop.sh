@@ -35,6 +35,7 @@
 #   LLMGE_CROSSOVER_PROB (0.35, the team's value; 0 = mutation-only)
 #   LLMGE_EVIDENCE_REFERENCE (empty: gene id whose seeds are the grey lines of the evidence plot)
 #   LLMGE_EVIDENCE_BELOW (empty: the vlm arm shows evidence only for parents scoring below this return)
+#   LLMGE_EVIDENCE_PARTS (plot,frames: what the evidence holds besides the score; default,table = text only)
 # Not part of the identity: LLMGE_GENE_TIME (2:30:00), LLMGE_GENE_CONSTRAINT (sbatch -C of the
 # gene jobs, e.g. HX00 for the H100/H200 nodes; unset: the template's nvidia-gpu),
 # LLMGE_GENE_CPUS (4: cores per gene job; the template asks for 12, which a 10-seed gene does not need),
@@ -81,6 +82,8 @@ export LLMGE_MUTATION_SCOPE=gene LLMGE_MUTATION_EVIDENCE="$EVIDENCE" LLMGE_GENE_
 export LLMGE_EVIDENCE_REFERENCE="${LLMGE_EVIDENCE_REFERENCE:-}"
 # Triage: the vlm arm shows evidence only for parents scoring below this return; empty = always.
 export LLMGE_EVIDENCE_BELOW="${LLMGE_EVIDENCE_BELOW:-}"
+# What the evidence holds besides the score sentence (src/mutation_evidence.py PARTS).
+export LLMGE_EVIDENCE_PARTS="${LLMGE_EVIDENCE_PARTS:-plot,frames}"
 export LLMGE_GENE_TIME="${LLMGE_GENE_TIME:-2:30:00}"
 export LLMGE_GENE_CPUS="${LLMGE_GENE_CPUS:-4}"
 IDENTITY_KEYS=(LLMGE_MAP_DESCRIPTORS LLMGE_MAP_BINS LLMGE_POP_SIZE MUJOCO_TOTAL_TIMESTEPS
@@ -88,7 +91,7 @@ IDENTITY_KEYS=(LLMGE_MAP_DESCRIPTORS LLMGE_MAP_BINS LLMGE_POP_SIZE MUJOCO_TOTAL_
                USE_LLM_EMITTERS LLMGE_FIX_CROSSOVER LLMGE_CROSSOVER_PROB LLMGE_MIGRATION_GEN LLMGE_ROBOT LLMGE_SEED
                LLMGE_USE_VLM LLMGE_MULTI_AUX LLMGE_PARETO_FRONT_PER_CELL LLMGE_SLIDING_BOUNDARIES
                LLMGE_LLM_SPOOL LLMGE_MUTATION_SCOPE LLMGE_MUTATION_EVIDENCE LLMGE_GENE_CAPTURE
-               LLMGE_EVIDENCE_REFERENCE LLMGE_EVIDENCE_BELOW)
+               LLMGE_EVIDENCE_REFERENCE LLMGE_EVIDENCE_BELOW LLMGE_EVIDENCE_PARTS)
 for k in LLMGE_MAP_BINS LLMGE_POP_SIZE LLMGE_NUM_GENERATIONS MUJOCO_TOTAL_TIMESTEPS \
          XQC_EVAL_TIMESTEPS XQC_EVAL_SEEDS XQC_GENE_EVAL_INTERVAL MUJOCO_EVAL_EPISODES; do
     ma_is_uint "${!k}" || ma_die "$k=${!k}: expected a whole number"
