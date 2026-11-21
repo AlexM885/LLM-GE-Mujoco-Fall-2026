@@ -587,3 +587,60 @@ score is low. Frames, a curve plot, a curve table or a sentence about falls
 each supply it; the VLM does use the frames when it has them; and nothing here
 needs the frames, because the curve table does as well. Raw answers:
 `vlmloop_results/repair_edit/`.
+
+### Repair test: parents and edit outcome (2026-11-21; children still training)
+
+**Which faults break training** (score of the fault-injected parent, 10 seeds x
+100k steps; base A 4,162, base B 3,997):
+
+| fault | base A | base B |
+|---|---|---|
+| layer norm for batch norm | 566 | 354 |
+| 16-unit critic | 649 | 349 |
+| 8-unit actor | 1,199 | 1,233 |
+| actor lr 1e-6 | 1,142 | 3,018 |
+| critic lr 1e-2 | 1,354 | 2,738 |
+| final lr 1e-2 | 1,990 | 1,266 |
+| batch size 16 | 2,070 | 1,071 |
+| critic lr 1e-6 | 2,588 | 1,837 |
+| initial temperature 10 | 2,508 | 731 |
+| batch norm off | 3,225 | 2,705 |
+| tau 1 | 3,650 | 3,149 |
+| policy delay 10 | 3,692 | 3,809 |
+| weight norm off | 4,012 | 3,764 |
+| actor lr 1e-2 | 4,023 | 3,943 |
+
+14 of the 28 parents score below 2,250 (9 kinds of fault). Batch norm off
+alone does not break the gene; layer norm in its place does, so the failure of
+the matched runs' gene is better described as "layer norm for batch norm" than
+as "batch norm off". The 10 parents of the test (`parents.tsv`): one per kind
+of fault plus the second 16-unit critic.
+
+**Edit outcome** (160 mutations: 10 parents x 4 draws x 4 arms; about 5.4 US
+dollars; rule fixed above): the child moves the faulty setting back.
+
+| arm | evidence | setting moved back |
+|---|---|---|
+| N | none | 7 of 40 (18%) |
+| S | score + default's score | 25 of 40 (62%) |
+| C | S + curves as numbers | 34 of 40 (85%) |
+| V | S + plot + frames | 33 of 40 (82%) |
+
+Paired within parent and draw (exact McNemar): V vs N 26 pairs to 0
+(p < 0.0001); C vs N 27 to 0 (p < 0.0001); S vs N 18 to 0 (p < 0.0001);
+V vs S 8 to 0 (p = 0.008); C vs S 9 to 0 (p = 0.004); V vs C 0 to 1 (p = 1).
+
+- N moves the setting back in 7 draws; in 6 of the 40 draws the random focus
+  names the faulty setting.
+- The rule undercounts one parent. For initial temperature 10 (base 0.001)
+  the C and V children all set 0.1 and say why ("returns stay near zero until
+  about 50k steps ... an entropy bonus swamping the reward"); 0.1 is exactly
+  the log-midpoint, which the rule does not count. Counting it: C 38, V 37 of
+  40. The trained scores decide whether 0.1 repairs the gene.
+- Final lr 1e-2 is fixed only when the focus is the learning rates (S, C, V:
+  2 of 4 each); under the replay focus C and V read the late collapses as
+  noisy updates and raise the batch size instead.
+- Images against numbers: no difference on the edit (33 against 34).
+
+47 distinct children are training (first 2 draws of every arm); the score
+outcome follows.
