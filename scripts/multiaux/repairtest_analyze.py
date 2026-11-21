@@ -2,6 +2,7 @@
 """Read-out of the repair test (scripts/multiaux/VLMLOOP.md, "Repair test").
 
     python3 scripts/multiaux/repairtest_analyze.py TEST_DIR [--models DIR] [--results DIR] [--final]
+        [--train-draws 2] [--csv FILE]
 
 TEST_DIR is $MULTIAUX_ROOT/vlmloop/<test> (faults.tsv, parents.tsv,
 children.tsv, evals.tsv). Prints
@@ -12,8 +13,11 @@ children.tsv, evals.tsv). Prints
    than the fault's on a log scale; numbers: nearer the base's value on a log
    scale; a fault of two keys counts when both are back);
 3. the score outcome per arm for the trained children: at least 3,000, and
-   child minus parent. Without --final a child with no result yet is left
-   out; with --final it counts as not repaired, at its parent's score;
+   child minus parent. Only the draws that the protocol trains count (draw
+   number below --train-draws): a later draw has a score only when its
+   settings happen to equal a trained gene's, which is not a fair sample.
+   Without --final a child with no result yet is left out; with --final it
+   counts as not repaired, at its parent's score;
 4. the same per fault;
 5. contrasts between arms, paired within parent and draw: exact McNemar for
    the two yes/no outcomes, sign-flip permutation for the score difference.
@@ -108,6 +112,8 @@ def main():
     ap.add_argument("--models", default="sota/XQC/llmge/models")
     ap.add_argument("--results", default="sota/XQC/llmge/results")
     ap.add_argument("--final", action="store_true", help="every job has ended: a missing result is a failure")
+    ap.add_argument("--train-draws", type=int, default=2, help="draws 0..N-1 are the trained ones (TRAIN_DRAWS)")
+    ap.add_argument("--csv", help="also write one row per mutation to this file")
     args = ap.parse_args()
 
     faults = {}
@@ -151,7 +157,11 @@ def main():
             got = settings(os.path.join(args.models, f"network_{child}.py"))
             row["back"] = all(back(got.get(k), f["base_values"][k], f["fault_values"][k]) for k in f["base_values"])
             eval_id = evals.get(child, "")
-            if eval_id:
+            row["eval_id"], row["settings"] = eval_id, got
+            if eval_id and int(draw) >= args.train_draws:
+                # scored only because its settings equal a trained gene's: kept for the CSV, not counted
+                row["extra_score"] = score(args.results, eval_id)
+            elif eval_id:
                 row["trained"] = True
                 value = score(args.results, eval_id)
                 if value is None and args.final:
@@ -159,6 +169,18 @@ def main():
                 row["score"] = value
         children.append(row)
     arms = sorted({r["arm"] for r in children}, key="NSCPFV".index)
+    if args.csv:
+        with open(args.csv, "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["child", "arm", "parent", "fault", "base", "parent_score", "draw", "focus", "valid",
+                        "setting_back", "trained_gene", "score", "counted", "settings"])
+            for r in children:
+                f_ = faults[r["parent"]]
+                value = r["score"] if r["trained"] else r.get("extra_score")
+                w.writerow([r["child"], r["arm"], r["parent"], f_["fault"], f_["letter"], f"{parents[r['parent']]:.1f}",
+                            r["draw"], r["focus"], int(r["written"]), "" if r["back"] is None else int(r["back"]),
+                            r.get("eval_id", ""), "" if value is None else f"{value:.1f}", int(r["trained"]),
+                            json.dumps(r.get("settings", {}), sort_keys=True)])
     print(f"\n{len(parents)} broken parents, {len(children)} mutations, arms {' '.join(arms)}")
 
     print("\n2. edit outcome: the child moves the faulty setting back")
