@@ -1,0 +1,28 @@
+rfA00	A	xXxNFLEUST01S46gCZHbiTIFH2W	bn_off	["use_batch_norm"]	{"use_batch_norm": true}	{"use_batch_norm": false}
+rfA01	A	xXxNFLEUST01S46gCZHbiTIFH2W	actor_lr_high	["actor_lr"]	{"actor_lr": 0.0003}	{"actor_lr": 0.01}
+rfA02	A	xXxNFLEUST01S46gCZHbiTIFH2W	critic_lr_high	["critic_lr"]	{"critic_lr": 0.0003}	{"critic_lr": 0.01}
+rfA03	A	xXxNFLEUST01S46gCZHbiTIFH2W	actor_lr_low	["actor_lr"]	{"actor_lr": 0.0003}	{"actor_lr": 1e-06}
+rfA04	A	xXxNFLEUST01S46gCZHbiTIFH2W	critic_lr_low	["critic_lr"]	{"critic_lr": 0.0003}	{"critic_lr": 1e-06}
+rfA05	A	xXxNFLEUST01S46gCZHbiTIFH2W	temperature_high	["init_temperature"]	{"init_temperature": 0.01}	{"init_temperature": 10.0}
+rfA06	A	xXxNFLEUST01S46gCZHbiTIFH2W	tau_one	["tau"]	{"tau": 0.005}	{"tau": 1.0}
+rfA07	A	xXxNFLEUST01S46gCZHbiTIFH2W	policy_delay_10	["policy_delay"]	{"policy_delay": 3}	{"policy_delay": 10}
+rfA08	A	xXxNFLEUST01S46gCZHbiTIFH2W	actor_tiny	["hidden_dims_actor"]	{"hidden_dims_actor": [256, 256, 128]}	{"hidden_dims_actor": [8]}
+rfA09	A	xXxNFLEUST01S46gCZHbiTIFH2W	critic_tiny	["hidden_dims_critic"]	{"hidden_dims_critic": [1024, 1024, 512, 512]}	{"hidden_dims_critic": [16]}
+rfA10	A	xXxNFLEUST01S46gCZHbiTIFH2W	batch_16	["batch_size"]	{"batch_size": 256}	{"batch_size": 16}
+rfA11	A	xXxNFLEUST01S46gCZHbiTIFH2W	lr_end_high	["lr_end"]	{"lr_end": 3e-05}	{"lr_end": 0.01}
+rfA12	A	xXxNFLEUST01S46gCZHbiTIFH2W	wn_off	["use_weight_norm"]	{"use_weight_norm": true}	{"use_weight_norm": false}
+rfA13	A	xXxNFLEUST01S46gCZHbiTIFH2W	ln_for_bn	["use_batch_norm", "use_layer_norm"]	{"use_batch_norm": true, "use_layer_norm": false}	{"use_batch_norm": false, "use_layer_norm": true}
+rfB00	B	xXxu2CpGAYUxxXDPvwyRFhW6R1L	bn_off	["use_batch_norm"]	{"use_batch_norm": true}	{"use_batch_norm": false}
+rfB01	B	xXxu2CpGAYUxxXDPvwyRFhW6R1L	actor_lr_high	["actor_lr"]	{"actor_lr": 0.0004}	{"actor_lr": 0.01}
+rfB02	B	xXxu2CpGAYUxxXDPvwyRFhW6R1L	critic_lr_high	["critic_lr"]	{"critic_lr": 0.0004}	{"critic_lr": 0.01}
+rfB03	B	xXxu2CpGAYUxxXDPvwyRFhW6R1L	actor_lr_low	["actor_lr"]	{"actor_lr": 0.0004}	{"actor_lr": 1e-06}
+rfB04	B	xXxu2CpGAYUxxXDPvwyRFhW6R1L	critic_lr_low	["critic_lr"]	{"critic_lr": 0.0004}	{"critic_lr": 1e-06}
+rfB05	B	xXxu2CpGAYUxxXDPvwyRFhW6R1L	temperature_high	["init_temperature"]	{"init_temperature": 0.001}	{"init_temperature": 10.0}
+rfB06	B	xXxu2CpGAYUxxXDPvwyRFhW6R1L	tau_one	["tau"]	{"tau": 0.005}	{"tau": 1.0}
+rfB07	B	xXxu2CpGAYUxxXDPvwyRFhW6R1L	policy_delay_10	["policy_delay"]	{"policy_delay": 2}	{"policy_delay": 10}
+rfB08	B	xXxu2CpGAYUxxXDPvwyRFhW6R1L	actor_tiny	["hidden_dims_actor"]	{"hidden_dims_actor": [512, 512, 512, 512]}	{"hidden_dims_actor": [8]}
+rfB09	B	xXxu2CpGAYUxxXDPvwyRFhW6R1L	critic_tiny	["hidden_dims_critic"]	{"hidden_dims_critic": [1024, 1024, 1024, 1024]}	{"hidden_dims_critic": [16]}
+rfB10	B	xXxu2CpGAYUxxXDPvwyRFhW6R1L	batch_16	["batch_size"]	{"batch_size": 256}	{"batch_size": 16}
+rfB11	B	xXxu2CpGAYUxxXDPvwyRFhW6R1L	lr_end_high	["lr_end"]	{"lr_end": 3e-05}	{"lr_end": 0.01}
+rfB12	B	xXxu2CpGAYUxxXDPvwyRFhW6R1L	wn_off	["use_weight_norm"]	{"use_weight_norm": true}	{"use_weight_norm": false}
+rfB13	B	xXxu2CpGAYUxxXDPvwyRFhW6R1L	ln_for_bn	["use_batch_norm", "use_layer_norm"]	{"use_batch_norm": true, "use_layer_norm": false}	{"use_batch_norm": false, "use_layer_norm": true}

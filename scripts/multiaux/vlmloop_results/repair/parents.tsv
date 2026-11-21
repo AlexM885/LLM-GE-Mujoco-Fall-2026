@@ -1,0 +1,10 @@
+rfA02	critic_lr_high	1353.9
+rfA03	actor_lr_low	1142.1
+rfA08	actor_tiny	1198.9
+rfA09	critic_tiny	649.1
+rfB04	critic_lr_low	1836.8
+rfB05	temperature_high	730.7
+rfB09	critic_tiny	348.6
+rfB10	batch_16	1070.9
+rfB11	lr_end_high	1266.3
+rfB13	ln_for_bn	354.4

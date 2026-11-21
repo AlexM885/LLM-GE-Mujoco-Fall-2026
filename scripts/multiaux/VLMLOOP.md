@@ -644,3 +644,47 @@ V vs S 8 to 0 (p = 0.008); C vs S 9 to 0 (p = 0.004); V vs C 0 to 1 (p = 1).
 
 47 distinct children are training (first 2 draws of every arm); the score
 outcome follows.
+
+### Repair test: score outcome (2026-11-21, all 47 children trained, none failed)
+
+The first 2 draws of every arm, 10 broken parents: 20 trained children per
+arm (10 seeds x 100k steps). `repairtest_analyze.py --final`; data in
+`vlmloop_results/repair/`.
+
+| arm | evidence | working (at least 3,000) | mean child | mean child - parent |
+|---|---|---|---|---|
+| N | none | 2 of 20 | 1,695 | +700 |
+| S | score + default's score | 11 of 20 | 2,849 | +1,854 |
+| C | S + curves as numbers | 15 of 20 | 3,299 | +2,304 |
+| V | S + plot + frames | 15 of 20 | 3,233 | +2,238 |
+
+The broken parent is the unit (mean of its 2 children per arm, n = 10; paired
+t-test, with the exact sign-flip p beside it):
+
+| contrast | mean difference [95% CI] | t(9) | p | sign-flip p | parents won / lost |
+|---|---|---|---|---|---|
+| V - N | +1,538 [+832, +2,244] | 4.93 | 0.0008 | 0.002 | 10 / 0 |
+| C - N | +1,604 [+939, +2,268] | 5.46 | 0.0004 | 0.002 | 10 / 0 |
+| S - N | +1,154 [+552, +1,755] | 4.34 | 0.002 | 0.004 | 9 / 1 |
+| V - C | -66 [-456, +325] | -0.38 | 0.71 | 0.73 | 2 / 5 |
+| V - S | +384 [-48, +816] | 2.01 | 0.075 | 0.086 | 8 / 1 |
+| C - S | +450 [-222, +1,121] | 1.52 | 0.16 | 0.17 | 7 / 3 |
+
+Pairs of children as the unit (20 per contrast): working walkers V 15 against
+N 2 (McNemar p = 0.0002), C 15 against N 2 (p = 0.001), S 11 against N 2
+(p = 0.004), V against C 15 and 15.
+
+- **Evidence about the parent repairs broken genes**, across nine kinds of
+  fault: every one of the 10 parents gains with C and with V, by about 1,500
+  on average, and three quarters of the children walk against one in ten.
+- **Pictures add nothing over the same curves as numbers**: -66, with a
+  confidence interval of about 400 either side.
+- **One line with the score gets most of it** (+1,154). The detailed evidence
+  adds about 400 on top, which this test cannot separate from zero.
+- **The predictions held**: N moves the setting back about as often as its
+  focus names it; C and V do so in most draws and do not differ; S is between.
+- The undercounted parent (initial temperature 10): the children that set 0.1
+  score 2,398 (three of four), so that edit does not repair the gene within
+  100k steps and the rule's verdict stands.
+- Limits: faults made by hand, one setting each, on two base genes; Claude
+  Opus 5.5 as the only model; 100k-step budget; 2 children per parent and arm.

@@ -1,0 +1,91 @@
+1. fault-injected parents (score: mean final return, 10 seeds x 100k steps)
+   fault                 base A    base B
+   (base gene itself)      4162      3997
+   bn_off                  3225      2705
+   actor_lr_high           4023      3943
+   critic_lr_high          1354      2738
+   actor_lr_low            1142      3018
+   critic_lr_low           2588      1837
+   temperature_high        2508       731
+   tau_one                 3650      3149
+   policy_delay_10         3692      3809
+   actor_tiny              1199      1233
+   critic_tiny              649       349
+   batch_16                2070      1071
+   lr_end_high             1990      1266
+   wn_off                  4012      3764
+   ln_for_bn                566       354
+
+10 broken parents, 160 mutations, arms N S C V
+
+2. edit outcome: the child moves the faulty setting back
+   N:   7 of  40 (18%); no valid child: 0
+   S:  25 of  40 (62%); no valid child: 0
+   C:  34 of  40 (85%); no valid child: 0
+   V:  33 of  40 (82%); no valid child: 0
+
+3. score outcome of the trained children (working = at least 3,000)
+   N: trained  20, scored  20, working   2, mean child   1695, mean child - parent   +700, failed to train 0
+   S: trained  20, scored  20, working  11, mean child   2849, mean child - parent  +1854, failed to train 0
+   C: trained  20, scored  20, working  15, mean child   3299, mean child - parent  +2304, failed to train 0
+   V: trained  20, scored  20, working  15, mean child   3233, mean child - parent  +2238, failed to train 0
+
+4. per broken parent: setting moved back (of draws) | scores of the trained children
+   rfA02 critic_lr_high on base A (parent 1354)
+      N: 0 of 4 | 2085 1466
+      S: 0 of 4 | 1785 1466
+      C: 4 of 4 | 4659 3214
+      V: 3 of 4 | 3508 1989
+   rfA03 actor_lr_low on base A (parent 1142)
+      N: 3 of 4 | 967 3930
+      S: 4 of 4 | 3214 3579
+      C: 4 of 4 | 3214 2463
+      V: 4 of 4 | 3214 3930
+   rfA08 actor_tiny on base A (parent 1199)
+      N: 0 of 4 | 1305 1789
+      S: 3 of 4 | 3649 1598
+      C: 4 of 4 | 3649 3649
+      V: 4 of 4 | 3649 3649
+   rfA09 critic_tiny on base A (parent 649)
+      N: 2 of 4 | 547 3459
+      S: 4 of 4 | 2685 3459
+      C: 4 of 4 | 3434 3459
+      V: 4 of 4 | 2685 3459
+   rfB04 critic_lr_low on base B (parent 1837)
+      N: 0 of 4 | 2596 2125
+      S: 2 of 4 | 2596 3530
+      C: 4 of 4 | 3530 3530
+      V: 4 of 4 | 3530 3530
+   rfB05 temperature_high on base B (parent 731)
+      N: 0 of 4 | 2553 2673
+      S: 0 of 4 | 3707 3161
+      C: 0 of 4 | 2398 3377
+      V: 0 of 4 | 2398 3056
+   rfB09 critic_tiny on base B (parent 349)
+      N: 2 of 4 | 2763 508
+      S: 4 of 4 | 2763 2763
+      C: 4 of 4 | 2763 3043
+      V: 4 of 4 | 2763 3043
+   rfB10 batch_16 on base B (parent 1071)
+      N: 0 of 4 | 421 795
+      S: 3 of 4 | 421 4001
+      C: 4 of 4 | 3999 3472
+      V: 4 of 4 | 3472 3472
+   rfB11 lr_end_high on base B (parent 1266)
+      N: 0 of 4 | 1248 1937
+      S: 2 of 4 | 3578 1937
+      C: 2 of 4 | 3838 2098
+      V: 2 of 4 | 3578 2098
+   rfB13 ln_for_bn on base B (parent 354)
+      N: 0 of 4 | 375 362
+      S: 3 of 4 | 3472 3619
+      C: 4 of 4 | 3472 2718
+      V: 4 of 4 | 3472 4167
+
+5. contrasts, paired within parent and draw
+   V vs N: setting back 33/40 vs 7/40 (only V 26, only N 0, McNemar p = 0.0000); working 15/20 vs 2/20 (McNemar p = 0.0002); score difference +1538 (sign-flip p = 0.0001, 20 pairs)
+   C vs N: setting back 34/40 vs 7/40 (only C 27, only N 0, McNemar p = 0.0000); working 15/20 vs 2/20 (McNemar p = 0.0010); score difference +1604 (sign-flip p = 0.0001, 20 pairs)
+   S vs N: setting back 25/40 vs 7/40 (only S 18, only N 0, McNemar p = 0.0000); working 11/20 vs 2/20 (McNemar p = 0.0039); score difference +1154 (sign-flip p = 0.0014, 20 pairs)
+   V vs C: setting back 33/40 vs 34/40 (only V 0, only C 1, McNemar p = 1.0000); working 15/20 vs 15/20 (McNemar p = 1.0000); score difference -66 (sign-flip p = 0.6477, 20 pairs)
+   V vs S: setting back 33/40 vs 25/40 (only V 8, only S 0, McNemar p = 0.0078); working 15/20 vs 11/20 (McNemar p = 0.2188); score difference +384 (sign-flip p = 0.0882, 20 pairs)
+   C vs S: setting back 34/40 vs 25/40 (only C 9, only S 0, McNemar p = 0.0039); working 15/20 vs 11/20 (McNemar p = 0.3438); score difference +450 (sign-flip p = 0.1295, 20 pairs)
