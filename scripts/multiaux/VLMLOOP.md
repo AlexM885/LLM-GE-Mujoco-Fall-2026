@@ -688,3 +688,33 @@ N 2 (McNemar p = 0.0002), C 15 against N 2 (p = 0.001), S 11 against N 2
   100k steps and the rule's verdict stands.
 - Limits: faults made by hand, one setting each, on two base genes; Claude
   Opus 5.5 as the only model; 100k-step budget; 2 children per parent and arm.
+
+## Replication of the matched runs (2026-11-21, written before generation 0 was trained)
+
+The matched runs are one pair, and their gain came from one broken gene that
+happened to be in the starting population. The repair test says the operator
+works on other kinds of broken gene; this asks whether that carries into the
+loop again, on new starting populations.
+
+- **Starting population `vl_pop1`:** 10 genes drawn like `vl_pop0` from the
+  team's 195 saved genes, new seed (20261121). Two of them, chosen by a second
+  seeded generator, each get one fault of the kinds that broke training in the
+  repair test (`make_pop0.py ... 2`; which ones is in `sample.json`). Two
+  broken genes in ten is what `vl_pop0` had by chance. Whether they are in
+  fact broken is measured in generation 0, like everything else.
+- **Runs:** `vl_text_s1` and `vl_vlm_s1`, same settings as `vl_text_m1` and
+  `vl_vlm_m1` (generation 0 + 8, 10 genes per generation, 10 seeds x 100k
+  steps, mutation-only, evidence = plot + frames only for parents scoring
+  below 2,250, reference `seedref`).
+- **Read-out, as for the first pair** (`vlmloop_analyze.py`): share of
+  evaluated offspring scoring at least 3,000; number below 1,500; mean elite
+  and QD score of the final archive; top 5 retrained on fresh seeds.
+- **Prediction:** the vlm run ends ahead on the share of working offspring and
+  on the mean elite, by repairing the broken genes; the best gene is not
+  expected to differ. If generation 0 holds no gene below 2,250, the two runs
+  use the same operator and no difference is expected: the pair then counts
+  as a null by construction and is reported as such.
+- **More pairs:** further populations (seeds 20261122, 20261123) run one after
+  the other. With the starting population as the unit, a paired test is
+  reported only from 4 pairs up (the first pair included); below that, each
+  pair is shown by itself.
