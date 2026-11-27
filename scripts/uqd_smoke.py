@@ -84,7 +84,7 @@ def main():
     protocol = evaluation_protocol(args.env, args.eval_max_steps)
     run_dir = os.path.abspath(args.run_dir)
     engine = UQDEngine(cfg, DESCRIPTORS, BINS, args.run_seed, protocol, run_dir=run_dir,
-                       initial_population_size=args.population)
+                       initial_population_size=args.population, train_timesteps=args.timesteps)
     engine.write_run_metadata(REPO_ROOT, extra={
         "driver": "scripts/uqd_smoke.py (test-only mutation, not the LLM)",
         "training_timesteps": args.timesteps, "generations": args.generations,

@@ -10,11 +10,11 @@ Categories
 initial_train     TD3 training of a new gene (env steps = training timesteps)
 initial_eval      episodes run by the training job right after training
 reeval            extra episodes of an archived checkpoint (rollout sampling)
-retrain_train     additional training replicates (sample_unit = retrain)
+retrain_train     training top-ups of archived genes (sample_unit = retrain)
 retrain_eval      episodes summarising those replicates
 aria              ARIA perturbation rollouts (post-hoc refinement)
 final_eval        held-out final-evaluation episodes
-final_retrain     held-out retraining in the final evaluation
+final_retrain     reserved; held-out retraining is not implemented
 """
 
 from dataclasses import asdict, dataclass

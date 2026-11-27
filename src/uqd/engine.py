@@ -14,6 +14,10 @@ One generation, in order (UQD Alg. 1/2 for the archive-sampling family):
                            re-evaluation is due; results go to
                            ``ingest_rollout_results`` and then
                            ``apply_reevaluation`` rebuilds/relocates.
+2b. ``retrain_topup_specs`` (sample_unit = retrain) a budgeted number of extra
+                           from-scratch training runs for archived genes,
+                           ingested like birth replicates; then
+                           ``apply_reevaluation`` relocates/rebuilds.
 3. ``select_parents``      strategy-specific parent selection.
 4. ``register_offspring``  training specs (seeds fixed here) for each new gene;
                            results go to ``ingest_train_stats``.
@@ -27,6 +31,19 @@ samples are the episodes of that checkpoint under one evaluation protocol;
 the SHA-256 of the saved weights is recorded and checked on every
 re-evaluation. A *gene* solution (sample_unit = retrain) is a gene id whose
 samples are training replicates, each summarised by its own episodes.
+
+Training replicates (sample_unit = retrain)
+-------------------------------------------
+Every replicate trains the unchanged gene from scratch (train_rl.py never
+loads earlier weights) with training seed ``train_seed(r)`` for the gene's
+next unused replicate index r, and is evaluated on the run's shared
+replicate-evaluation seeds. Indices are handed out once and recorded
+(``issued_seeds``) before the job is submitted, so parallel jobs, retries
+and resumed runs can neither reuse a seed nor count a replicate twice: a
+retry reuses its spec, a result whose replicate is no longer pending is
+ignored, and a replicate lost to infrastructure keeps its index (it is never
+re-issued). Birth replicates make the gene eligible; top-up replicates
+update an already-archived gene.
 
 The initial evaluation episodes produced by the training job are the first
 samples of the policy's rollout stream (indices 0..N-1). They are stored one
@@ -43,7 +60,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 import numpy as np
 
@@ -63,6 +80,10 @@ class BudgetUndefined(RuntimeError):
     """The UQD sampling-size rule leaves no budget for offspring."""
 
 
+class TrainBudgetExceeded(RuntimeError):
+    """Scheduling a training job would exceed budget.total_train_steps."""
+
+
 @dataclass
 class TrainSpec:
     gene_id: str
@@ -72,6 +93,7 @@ class TrainSpec:
     eval_seed: int            # first reset seed; episodes use eval_seed + k
     eval_episodes: int
     attempts: int = 0
+    purpose: str = "birth"    # birth (makes the gene eligible) | topup (later replicate)
 
 
 @dataclass
@@ -88,6 +110,12 @@ class Solution:
     rollouts: Optional[RolloutStats] = None
     gene_stats: Optional[GeneStats] = None
     pending_replicates: List[int] = field(default_factory=list)
+    birth_pending: List[int] = field(default_factory=list)
+    # Replicate index -> training seed for every training run ever scheduled,
+    # including pending and lost ones; indices and seeds are never reused.
+    issued_seeds: Dict[int, int] = field(default_factory=dict)
+    next_replicate: int = 0
+    lost_replicates: List[int] = field(default_factory=list)
     failure_kind: Optional[str] = None
     lost_reevals: int = 0
     parent: Optional[str] = None
@@ -118,9 +146,14 @@ def make_archive(cfg, grid):
 
 class UQDEngine:
     def __init__(self, cfg, descriptors, bins, run_seed, protocol, run_dir=None,
-                 initial_population_size=None):
+                 initial_population_size=None, train_timesteps=None):
         if cfg["archive_strategy"] == "legacy_map_elites":
             raise ValueError("legacy_baseline runs the original run_improved.py code path")
+        if cfg["budget"]["total_train_steps"] is not None and not train_timesteps:
+            raise ValueError("budget.total_train_steps needs the engine to know train_timesteps")
+        # TD3 timesteps of one training job, used to reserve the training budget.
+        self.train_timesteps = int(train_timesteps) if train_timesteps else None
+        self.reserved_train_steps = 0
         self.cfg = cfg
         self.grid = Grid(descriptors, bins)
         self.descriptor_names = [name for name, _, _ in descriptors]
@@ -246,15 +279,117 @@ class UQDEngine:
                      else budget["offspring_per_generation"])
         if budget["max_offspring_per_generation"] is not None:
             n_off = min(n_off, budget["max_offspring_per_generation"])
+
+        # Training top-ups first (a fixed, small number), then offspring, both
+        # clipped to the unreserved training budget.
+        topups = 0
+        if not initial and self.topup_due(generation):
+            topups = min(self.cfg["retrain"]["extra_replicates_per_generation"], self._topup_capacity())
+        remaining = self.train_steps_remaining()
+        steps = self.train_timesteps or 0
+        if remaining is not None and steps:
+            topups = min(topups, max(0, remaining // steps))
+            remaining -= topups * steps
+            trainings_per_child = n if self.cfg["sample_unit"] == "retrain" else 1
+            n_off = min(n_off, max(0, remaining // (trainings_per_child * steps)))
         plan = {"generation": generation, "offspring": int(n_off), "samples_per_offspring": int(n),
-                "planned_reeval_samples": int(reeval_count), "initial": initial}
+                "planned_reeval_samples": int(reeval_count), "topup_jobs": int(topups),
+                "train_steps_reserved": getattr(self, "reserved_train_steps", 0),
+                "train_steps_budget": budget["total_train_steps"], "initial": initial}
         self.plans[generation] = plan
         self.log("plan", **plan)
         return plan
 
+    def train_steps_remaining(self):
+        """Unreserved training timesteps, or None without a training budget."""
+        limit = self.cfg["budget"]["total_train_steps"]
+        if limit is None:
+            return None
+        return limit - getattr(self, "reserved_train_steps", 0)
+
+    def _reserve_training(self, label):
+        """Count one training job against the budget when it is scheduled."""
+        steps = self.train_timesteps or 0
+        remaining = self.train_steps_remaining()
+        if remaining is not None and steps > remaining:
+            raise TrainBudgetExceeded(f"{label}: {steps} timesteps would exceed budget.total_train_steps "
+                                      f"({remaining} left)")
+        self.reserved_train_steps = getattr(self, "reserved_train_steps", 0) + steps
+
     def budget_exhausted(self):
         limit = self.cfg["budget"]["total_env_steps"]
-        return limit is not None and self.ledger.search_env_steps() >= limit
+        if limit is not None and self.ledger.search_env_steps() >= limit:
+            return True
+        remaining = self.train_steps_remaining()
+        return remaining is not None and remaining < (self.train_timesteps or 1)
+
+    # ----------------------------------------------- training top-ups (retrain)
+    def topup_due(self, generation):
+        r = self.cfg["retrain"]
+        return (self.cfg["sample_unit"] == "retrain" and r["extra_replicates_per_generation"] > 0
+                and generation >= r["topup_start_generation"]
+                and (generation - r["topup_start_generation"]) % r["topup_every"] == 0)
+
+    def _replicate_slots_left(self, sol):
+        cap = self.cfg["retrain"]["max_replicates_per_gene"]
+        return float("inf") if cap is None else cap - len(sol.issued_seeds)
+
+    def _topup_candidates(self):
+        return [sid for sid in self.archive.members()
+                if self.solutions[sid].kind == "gene" and self.solutions[sid].status == ELIGIBLE
+                and self._replicate_slots_left(self.solutions[sid]) >= 1]
+
+    def _topup_capacity(self):
+        return sum(min(self._replicate_slots_left(self.solutions[s]), 10**9) for s in self._topup_candidates())
+
+    def retrain_topup_specs(self, generation, n_jobs):
+        """Schedule up to ``n_jobs`` extra training replicates for archived genes.
+
+        Each job goes to the eligible archived gene with the fewest scheduled
+        replicates (ties: older gene, then id), so a round spreads over the
+        archive instead of piling onto one gene. Genes at
+        retrain.max_replicates_per_gene are skipped. Never re-trains the
+        whole archive: ``n_jobs`` comes from the plan
+        (retrain.extra_replicates_per_generation, clipped to the budget).
+        """
+        if n_jobs <= 0 or not self.topup_due(generation):
+            return []
+        specs = []
+        for _ in range(int(n_jobs)):
+            candidates = self._topup_candidates()
+            if not candidates:
+                break
+            remaining = self.train_steps_remaining()
+            if remaining is not None and remaining < (self.train_timesteps or 0):
+                break
+            pick = min(candidates, key=lambda sid: (len(self.solutions[sid].issued_seeds),
+                                                    self.solutions[sid].created_generation, sid))
+            specs.append(self._schedule_replicate(self.solutions[pick], generation, "topup"))
+        self.log("topups_scheduled", requested=int(n_jobs), scheduled=len(specs),
+                 genes=[sp.gene_id for sp in specs])
+        return specs
+
+    def _schedule_replicate(self, sol, generation, purpose):
+        """Issue the gene's next unused replicate index and training seed."""
+        if self._replicate_slots_left(sol) < 1:
+            raise ValueError(f"{sol.sid} already has retrain.max_replicates_per_gene replicates")
+        used = set(sol.issued_seeds.values())
+        idx = sol.next_replicate
+        seed = self.seeds.train_seed(idx)
+        while seed in used:        # guard against a hash collision between indices
+            idx += 1
+            seed = self.seeds.train_seed(idx)
+        self._reserve_training(f"{sol.sid} replicate {idx}")
+        sol.next_replicate = idx + 1
+        sol.issued_seeds[idx] = seed
+        sol.pending_replicates.append(idx)
+        if purpose == "birth":
+            sol.birth_pending.append(idx)
+        k = self.cfg["episodes_per_replicate"]
+        eval_seeds = self.seeds.replicate_eval_seeds(k)
+        spec = TrainSpec(sol.gene_id, f"{sol.gene_id}@t{seed}", idx, seed, eval_seeds[0], k, purpose=purpose)
+        self.log("replicate_scheduled", gene=sol.gene_id, replicate=idx, train_seed=seed, purpose=purpose)
+        return spec
 
     # ----------------------------------------------------------- offspring
     def register_offspring(self, gene_id, generation, n_samples):
@@ -267,26 +402,27 @@ class UQDEngine:
         if any(s.gene_id == gene_id for s in self.solutions.values()):
             self.log("duplicate_offspring_ignored", gene=gene_id)
             return []
+        trainings = 1 if unit == "rollout" else n_samples
+        remaining = self.train_steps_remaining()
+        if remaining is not None and trainings * (self.train_timesteps or 0) > remaining:
+            self.log("offspring_not_trained_budget", gene=gene_id, needed_trainings=trainings,
+                     train_steps_remaining=remaining)
+            return []
         if unit == "rollout":
             train_seed = self.seeds.train_seed(0)
             sid = f"{gene_id}@t{train_seed}"
             sol = Solution(sid, gene_id, "policy", generation, train_seed=train_seed,
                            rollouts=RolloutStats(checkpoint_id="", protocol_id=self.protocol_id),
-                           pending_replicates=[0])
+                           pending_replicates=[0], birth_pending=[0], issued_seeds={0: train_seed},
+                           next_replicate=1)
+            self._reserve_training(sid)
             self.solutions[sid] = sol
             seeds = self.seeds.rollout_seeds(sid, 0, n_samples)
             specs = [TrainSpec(gene_id, sid, 0, train_seed, seeds[0], n_samples)]
         else:
-            sol = Solution(gene_id, gene_id, "gene", generation, gene_stats=GeneStats(gene_id),
-                           pending_replicates=list(range(n_samples)))
+            sol = Solution(gene_id, gene_id, "gene", generation, gene_stats=GeneStats(gene_id))
             self.solutions[gene_id] = sol
-            k = self.cfg["episodes_per_replicate"]
-            specs = []
-            for r in range(n_samples):
-                train_seed = self.seeds.train_seed(r)
-                rep_sid = f"{gene_id}@t{train_seed}"
-                seeds = self.seeds.rollout_seeds(rep_sid, 0, k)
-                specs.append(TrainSpec(gene_id, rep_sid, r, train_seed, seeds[0], k))
+            specs = [self._schedule_replicate(sol, generation, "birth") for _ in range(n_samples)]
         self.log("offspring_registered", gene=gene_id, solution=sol.sid,
                  specs=[s.__dict__ for s in specs])
         return specs
@@ -316,10 +452,16 @@ class UQDEngine:
         caller retries infra failures with the same spec (same seeds).
         """
         sol = self.solutions[spec.gene_id if self.cfg["sample_unit"] == "retrain" else spec.solution_id]
+        purpose = getattr(spec, "purpose", "birth")
         if category is None:
-            category = "initial" if spec.replicate == 0 else "retrain"
+            category = "initial" if purpose == "birth" else "retrain"
         train_cat = "initial_train" if category == "initial" else "retrain_train"
         eval_cat = "initial_eval" if category == "initial" else "retrain_eval"
+        if spec.replicate not in sol.pending_replicates:
+            # Already ingested, lost, or never scheduled: never count it twice.
+            self.log("train_result_ignored", solution=spec.solution_id, replicate=spec.replicate,
+                     reason="replicate is not pending")
+            return "duplicate"
 
         if stats is None or stats.get("status") == "failed":
             kind = (stats or {}).get("failure_kind") or infra_kind or "missing_artifact"
@@ -330,6 +472,7 @@ class UQDEngine:
             self.log("train_failed", solution=spec.solution_id, kind=kind, outcome=outcome,
                      attempt=spec.attempts)
             if outcome == CANDIDATE_FAILURE:
+                self._finish_replicate(sol, spec.replicate)
                 self._disqualify(sol, kind)
             return outcome
 
@@ -358,26 +501,41 @@ class UQDEngine:
             sol.gene_stats.add(ReplicateSummary(spec.train_seed, stats["checkpoint_sha256"],
                                                 stats["model_path"], rollouts, stats["timesteps"]))
             sol.param_count = stats.get("param_count")
-        if spec.replicate in sol.pending_replicates:
-            sol.pending_replicates.remove(spec.replicate)
+        self._finish_replicate(sol, spec.replicate)
 
         if rollouts.has_candidate_failure:
             self._disqualify(sol, "nonfinite_rollout")
             return CANDIDATE_FAILURE
-        if not sol.pending_replicates and sol.status == PENDING:
+        if not sol.birth_pending and sol.status == PENDING:
             sol.status = ELIGIBLE
-        self.log("train_ingested", solution=spec.solution_id, status=sol.status,
-                 estimate=self.estimate(sol.sid).to_dict() if sol.status == ELIGIBLE else None)
+        self.log("train_ingested", solution=spec.solution_id, replicate=spec.replicate, purpose=purpose,
+                 status=sol.status,
+                 estimate=self.estimate(sol.sid).to_dict() if sol.status == ELIGIBLE else None,
+                 uncertainty=sol.gene_stats.uncertainty() if sol.kind == "gene" else None)
         return OK
+
+    @staticmethod
+    def _finish_replicate(sol, replicate):
+        if replicate in sol.pending_replicates:
+            sol.pending_replicates.remove(replicate)
+        if replicate in sol.birth_pending:
+            sol.birth_pending.remove(replicate)
 
     def train_lost(self, spec, generation, kind):
         """A training request exhausted its retries on infrastructure failures."""
         sid = spec.gene_id if self.cfg["sample_unit"] == "retrain" else spec.solution_id
         sol = self.solutions[sid]
-        if sol.status != CANDIDATE_FAILED:
+        birth = spec.replicate in sol.birth_pending
+        self._finish_replicate(sol, spec.replicate)
+        sol.lost_replicates.append(spec.replicate)   # its index and seed are never re-issued
+        if birth and sol.status != CANDIDATE_FAILED:
+            # A gene without all its birth replicates is not comparable with
+            # the others; it is excluded and counted as infra-unevaluated.
             sol.status = INFRA_UNEVALUATED
             sol.failure_kind = kind
-        self.log("train_lost", solution=spec.solution_id, kind=kind)
+        self.log("train_lost", solution=spec.solution_id, replicate=spec.replicate,
+                 purpose=getattr(spec, "purpose", "birth"), kind=kind,
+                 kept_estimate=not birth)
 
     def _disqualify(self, sol, kind):
         sol.status = CANDIDATE_FAILED
@@ -417,6 +575,8 @@ class UQDEngine:
     def reeval_requests(self, generation):
         if not self.reeval_due(generation):
             return []
+        if self.cfg["sample_unit"] == "retrain":
+            raise ValueError("retrain mode re-samples the archive with retrain_topup_specs")
         k = self.cfg["archive_reeval"]["samples"]
         requests = []
         for sid in self.archive.members():
@@ -503,10 +663,19 @@ class UQDEngine:
         if sol.kind == "gene":
             row["replicates"] = [{
                 "train_seed": r.train_seed, "checkpoint_sha256": r.checkpoint_id,
-                "model_path": r.model_path,
+                "model_path": r.model_path, "train_timesteps": r.train_timesteps,
                 "estimate": r.summary().to_dict() if r.summary() else None,
+                "mean_reward": r.summary().fitness_mean if r.summary() else None,
+                "mean_descriptor": list(r.summary().descriptor_mean) if r.summary() else None,
+                "episodes": [{"seed": e.seed, "status": e.status, "return": e.fitness,
+                              "descriptor": list(e.descriptor) if e.descriptor else None,
+                              "length": e.length} for e in r.rollouts.samples],
             } for r in sol.gene_stats.replicates]
+            row.update(sol.gene_stats.uncertainty())
             row["within_run_fitness_sd"] = sol.gene_stats.within_run_fitness_sd()
+            row["issued_train_seeds"] = {str(k): v for k, v in sol.issued_seeds.items()}
+            row["pending_replicates"] = list(sol.pending_replicates)
+            row["lost_replicates"] = list(sol.lost_replicates)
         return row
 
     def snapshot(self):
@@ -535,6 +704,9 @@ class UQDEngine:
             "solution_status_counts": status_counts,
             "retired": self.retired,
             "cost": self.ledger.summary(),
+            "train_budget": {"reserved_train_steps": getattr(self, "reserved_train_steps", 0),
+                             "total_train_steps": self.cfg["budget"]["total_train_steps"],
+                             "train_timesteps_per_job": getattr(self, "train_timesteps", None)},
             # Wall time since the engine was created, including queue waits
             # and time between resumed driver processes.
             "driver_wall_seconds_since_start": time.time() - getattr(self, "started_at", time.time()),
@@ -566,7 +738,25 @@ class UQDEngine:
     @staticmethod
     def load_state(path):
         with open(path, "rb") as f:
-            return pickle.load(f)
+            engine = pickle.load(f)
+        engine._migrate()
+        return engine
+
+    def _migrate(self):
+        """Fill fields added after a state file was written (older runs)."""
+        if not hasattr(self, "reserved_train_steps"):
+            self.reserved_train_steps = 0
+        if not hasattr(self, "train_timesteps"):
+            self.train_timesteps = None
+        for sol in self.solutions.values():
+            if not hasattr(sol, "issued_seeds"):
+                if sol.gene_stats is not None:
+                    sol.issued_seeds = dict(enumerate(sol.gene_stats.train_seeds()))
+                else:
+                    sol.issued_seeds = {0: sol.train_seed} if sol.train_seed is not None else {}
+                sol.next_replicate = (max(sol.issued_seeds) + 1) if sol.issued_seeds else 0
+                sol.birth_pending = list(sol.pending_replicates) if sol.status == PENDING else []
+                sol.lost_replicates = []
 
     def search_seeds_used(self):
         """Every reset and training seed that informed a search decision."""

@@ -1193,7 +1193,8 @@ def uqd_start(start_population_size, checkpoints_dir):
         return
     protocol = uqd_evaluation_protocol(MUJOCO_ENV_ID, MUJOCO_EVAL_MAX_STEPS)
     UQD_ENGINE = UQDEngine(UQD_CONFIG, MAP_ELITES_DESCRIPTORS, MAP_BINS, MUJOCO_RUN_SEED, protocol,
-                           run_dir=UQD_RUN_DIR, initial_population_size=start_population_size)
+                           run_dir=UQD_RUN_DIR, initial_population_size=start_population_size,
+                           train_timesteps=MUJOCO_EVAL_TIMESTEPS)
     UQD_ENGINE.write_run_metadata(ROOT_DIR, extra={
         "driver": "run_improved.py", "training_timesteps": MUJOCO_EVAL_TIMESTEPS,
         "num_generations": num_generations, "population_size": population_size,
@@ -1247,6 +1248,8 @@ def uqd_evaluate(individuals, generation, plan):
         gene_id = ind[0]
         sid = UQD_ENGINE.solution_for_gene(gene_id)
         if sid is None:
+            # LLM generation failed, or the training budget had no room for it.
+            ind.fitness.values = INVALID_FITNESS_MAX
             continue
         UQD_INDIVIDUALS[gene_id] = ind
         uqd_individual(gene_id)
@@ -1268,6 +1271,20 @@ def uqd_reevaluate(generation):
     _, rollout_exec = uqd_executors()
     run_rollouts_with_retries(UQD_ENGINE, rollout_exec, requests, generation,
                               UQD_CONFIG["infra"]["max_retries"], label=f"reeval_g{generation}")
+    UQD_ENGINE.apply_reevaluation(generation)
+
+def uqd_retrain_topups(generation, plan):
+    """sample_unit = retrain: extra from-scratch trainings of archived genes."""
+    specs = UQD_ENGINE.retrain_topup_specs(generation, plan.get("topup_jobs", 0))
+    if not specs:
+        return
+    box_print(f"UQD TRAINING {len(specs)} EXTRA REPLICATES OF ARCHIVED GENES", print_bbox_len=60,
+              new_line_end=False)
+    train_exec, _ = uqd_executors()
+    run_train_specs_with_retries(
+        UQD_ENGINE, train_exec, specs, generation, UQD_CONFIG["infra"]["max_retries"],
+        timesteps=MUJOCO_EVAL_TIMESTEPS, env_id=MUJOCO_ENV_ID, eval_max_steps=MUJOCO_EVAL_MAX_STEPS,
+        model_dir=os.path.join(UQD_RUN_DIR, "models"), stats_dir=os.path.join(UQD_RUN_DIR, "stats"))
     UQD_ENGINE.apply_reevaluation(generation)
 
 def uqd_initial_population(llm_model):
@@ -1446,6 +1463,7 @@ if __name__ == "__main__":
             elites = []
             uqd_plan = UQD_ENGINE.plan_generation(gen)
             uqd_reevaluate(gen)
+            uqd_retrain_topups(gen, uqd_plan)
             parent_genes = UQD_ENGINE.select_parents(uqd_plan["offspring"])
             print(f"UQD: {len(parent_genes)} parents, {uqd_plan['samples_per_offspring']} samples per offspring")
             offspring = [uqd_individual(g) for g in parent_genes]

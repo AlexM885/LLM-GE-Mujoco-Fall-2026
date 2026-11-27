@@ -14,7 +14,7 @@ for Gymnasium, NumPy and PyTorch.
                                                     insertion, replacement or N
     aria              [1_100_000_000, 1_500_000_000) ARIA perturbation rollouts
     final_holdout     [1_500_000_000, 1_900_000_000) held-out final evaluation only
-    final_train       [1_900_000_000, 2_000_000_000) held-out retraining (final eval)
+    final_train       [1_900_000_000, 2_000_000_000) reserved (held-out retraining, not implemented)
 
 The driver's own randomness (parent selection, crossover and mutation coin
 flips, LLM temperature draws, gene ids, Deep-Grid replacement) is seeded from
@@ -107,6 +107,19 @@ class SeedScheme:
         base = self.rollout_block(solution_id)
         return [base + start_index + k for k in range(count)]
 
+    def replicate_eval_seeds(self, count):
+        """Reset seeds shared by every training replicate of every gene in this run.
+
+        sample_unit = retrain evaluates each independently trained policy on
+        this one list, so differences between replicates come from training,
+        not from different start states. Drawn from the search-rollout range,
+        disjoint from training and held-out seeds.
+        """
+        if count > BLOCK_SIZE:
+            raise ValueError("replicate evaluation asks for more seeds than one block holds")
+        base = self._block_start("search_rollout", self.run_seed, "replicate_eval")
+        return [base + k for k in range(count)]
+
     def aria_seeds(self, label, step, count):
         """Rollout seeds for one ARIA gradient step of target ``label``."""
         base = self._block_start("aria", self.run_seed, "aria", label, step)
@@ -122,6 +135,7 @@ class SeedScheme:
         return [base + k for k in range(count)]
 
     def final_train_seeds(self, count):
+        """Reserved range; held-out retraining is not implemented."""
         lo, hi = STREAM_RANGES["final_train"]
         return [lo + derive_int(self.final_master_seed, "final_train", r, bound=hi - lo)
                 for r in range(count)]

@@ -213,9 +213,29 @@ class ReplicateSummary:
 
 @dataclass
 class GeneStats:
-    """Training-seed replicates of one gene; one sample per training run."""
+    """Training-seed replicates of one gene; one sample per training run.
+
+    fitness      equally weighted mean of the training runs' mean returns
+    SD, SEM      across those per-run means (between-training spread and the
+                 uncertainty of the gene's mean); None ("unknown") with only
+                 one training run. Episodes are never pooled across runs, and
+                 more episodes of an existing run do not add a sample.
+    descriptor   per-dimension mean of the runs' mean descriptors.
+                 Limitation: if different training seeds learn different
+                 gaits, this average can fall in a cell that none of the
+                 gene's trained policies actually occupies. Per-replicate
+                 descriptors are kept (``replicates``) so this can be checked.
+    """
     gene_id: str
     replicates: List[ReplicateSummary] = field(default_factory=list)
+
+    @property
+    def training_replicates(self):
+        """Number of independent training runs with a usable summary."""
+        return len(self.replicate_estimates())
+
+    def train_seeds(self):
+        return [r.train_seed for r in self.replicates]
 
     def add(self, replicate):
         if any(r.train_seed == replicate.train_seed for r in self.replicates):
@@ -236,6 +256,17 @@ class GeneStats:
             return None
         return estimate_from_values([e.fitness_mean for e in per_run],
                                     [e.descriptor_mean for e in per_run])
+
+    def uncertainty(self):
+        """Between-training spread; explicitly unknown with one training run."""
+        est = self.estimate()
+        n = est.n if est else 0
+        return {
+            "training_replicates": n,
+            "between_training_sd": est.fitness_sd if est else None,
+            "between_training_sem": est.fitness_sem if est else None,
+            "uncertainty_known": n >= 2,
+        }
 
     def within_run_fitness_sd(self):
         """Mean of the per-run episode SDs (rollout noise, reported separately)."""

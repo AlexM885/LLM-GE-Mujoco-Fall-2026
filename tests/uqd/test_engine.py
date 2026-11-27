@@ -190,7 +190,9 @@ def test_retrain_sampling_counts_training_runs():
     assert est.n == 3
     summary = engine.solution_summary("a")
     assert len(summary["replicates"]) == 3 and summary["within_run_fitness_sd"] is not None
-    assert engine.ledger.summary()["retrain_train"]["jobs_or_requests"] == 2
+    # All three are birth replicates (initial_train); retrain_train is for later top-ups.
+    cost = engine.ledger.summary()
+    assert cost["initial_train"]["jobs_or_requests"] == 3 and "retrain_train" not in cost
 
 
 def test_deep_grid_adds_every_offspring_and_selects_by_roulette():

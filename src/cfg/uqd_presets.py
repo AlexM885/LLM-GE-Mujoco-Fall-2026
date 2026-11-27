@@ -56,6 +56,7 @@ BUDGET_MODES = ("fixed_offspring", "sampling_size")
 REEVAL_FAILURE_POLICIES = ("keep_estimate",)
 FINAL_ESTIMATORS = ("median", "mean")
 ARIA_ADJACENCY = ("von_neumann", "moore")
+TOPUP_PRIORITIES = ("fewest_replicates",)
 
 DEFAULTS = {
     "name": None,
@@ -64,10 +65,24 @@ DEFAULTS = {
     "archive_strategy": "map_elites",
     "sample_unit": "rollout",
     # rollout: episodes in a new policy's initial evaluation.
-    # retrain: training replicates per new gene.
+    # retrain: independent training replicates a new gene gets at birth.
     "initial_samples": 10,
-    # retrain only: episodes used to summarise each training replicate.
+    # retrain only: episodes used to summarise each training replicate. Every
+    # replicate of every gene in a run is evaluated on the same reset seeds.
     "episodes_per_replicate": None,
+    # retrain only: later training replicates for genes already in the archive.
+    # Each one trains the unchanged gene from scratch with an unused training
+    # seed (never resuming weights). Off unless extra_replicates_per_generation
+    # is set; the archive is never re-trained wholesale.
+    "retrain": {
+        "max_replicates_per_gene": None,        # None: limited only by the budgets
+        "extra_replicates_per_generation": 0,   # top-up training jobs per generation
+        "topup_start_generation": 1,
+        "topup_every": 1,                       # generations between top-up rounds
+        # Which archived genes get the top-ups: the fewest replicates first
+        # (ties: older gene, then id), at most one queue position at a time.
+        "topup_priority": "fewest_replicates",
+    },
     # "pas_median": offspring get N = statistic of the archive's sample counts
     # (Parallel-Adaptive-sampling, UQD Alg. 2 line 4), clipped to
     # [pas_min_samples, pas_max_samples].
@@ -105,6 +120,10 @@ DEFAULTS = {
         "max_offspring_per_generation": None,
         # Stop the run once measured train + evaluation env steps reach this.
         "total_env_steps": None,
+        # Cap on TD3 training timesteps, counted when a training job is
+        # scheduled (so pending jobs count). Offspring and top-ups are
+        # planned to fit; the run stops when not even one job fits.
+        "total_train_steps": None,
     },
     "infra": {
         # Resubmissions of an evaluation lost to the scheduler or filesystem.
@@ -120,10 +139,9 @@ DEFAULTS = {
         "qd_score_bounds": [0.0, 5000.0],
         # Held-out reset seeds are drawn from this master seed, independent of
         # the run seed, so every configuration is scored on the same starts.
+        # (Held-out *retraining* is not implemented; the final evaluation only
+        # re-runs existing checkpoints.)
         "master_seed": 20261012,
-        # Optional, expensive: retrain each final gene with held-out training
-        # seeds to measure gene-level (training) reproducibility.
-        "retrain_replicates": 0,
     },
     "aria": {
         "enabled": False,
@@ -324,6 +342,36 @@ PRESETS = {
             "MAP-Elites-sampling over training seeds: each gene is trained 3 "
             "times and scored by the mean of its per-run 10-episode means."),
     ),
+    "exp_me_retrain_topup": _preset(
+        name="exp_me_retrain_topup",
+        category="experimental",
+        archive_strategy="map_elites",
+        sample_unit="retrain",
+        initial_samples=2,
+        episodes_per_replicate=10,
+        retrain={"max_replicates_per_gene": 10, "extra_replicates_per_generation": 4},
+        description=(
+            "MAP-Elites over gene-level estimates: each new gene is trained "
+            "from scratch with 2 training seeds; every generation up to 4 "
+            "extra from-scratch trainings go to the archived genes with the "
+            "fewest replicates (at most 10 per gene). Genes whose averaged "
+            "descriptor moves are relocated."),
+    ),
+    "exp_archive_sampling_retrain_topup": _preset(
+        name="exp_archive_sampling_retrain_topup",
+        category="experimental",
+        archive_strategy="archive_sampling",
+        sample_unit="retrain",
+        depth=2,
+        initial_samples=2,
+        episodes_per_replicate=10,
+        retrain={"max_replicates_per_gene": 10, "extra_replicates_per_generation": 4},
+        description=(
+            "Archive-sampling's depth-2 archive and rebuild, but the archive "
+            "is re-sampled with a budgeted number of from-scratch training "
+            "replicates per generation instead of one episode per stored "
+            "solution. Our variant, not UQD Alg. 1."),
+    ),
     "exp_map_elites_periodic_reeval": _preset(
         name="exp_map_elites_periodic_reeval",
         category="experimental",
@@ -453,23 +501,56 @@ def validate_uqd_config(cfg):
                  "replacement.margin is set but replacement.rule is not 'margin'")
 
     unit = cfg["sample_unit"]
+    retrain = cfg["retrain"]
+    _positive_int(retrain["max_replicates_per_gene"], "retrain.max_replicates_per_gene", allow_none=True)
+    _require(isinstance(retrain["extra_replicates_per_generation"], int)
+             and not isinstance(retrain["extra_replicates_per_generation"], bool)
+             and retrain["extra_replicates_per_generation"] >= 0,
+             "retrain.extra_replicates_per_generation must be a non-negative integer")
+    _positive_int(retrain["topup_start_generation"], "retrain.topup_start_generation")
+    _positive_int(retrain["topup_every"], "retrain.topup_every")
+    _require(retrain["topup_priority"] in TOPUP_PRIORITIES,
+             f"retrain.topup_priority must be one of {TOPUP_PRIORITIES}")
     if unit == "retrain":
         _positive_int(cfg["episodes_per_replicate"], "episodes_per_replicate")
-        _require(strategy == "map_elites",
-                 "sample_unit='retrain' is only supported for map_elites (MAP-Elites-sampling over "
-                 "training seeds); re-training every archived gene each generation is not supported")
-        _require(not reeval["enabled"], "archive re-evaluation is not supported with sample_unit='retrain'")
+        _require(cfg["category"] == "experimental",
+                 "gene-level retraining is our own variant; use an exp_ preset")
+        if strategy == "parallel_adaptive_sampling":
+            raise UQDConfigError(
+                "parallel_adaptive_sampling is not supported with sample_unit='retrain': its offspring "
+                "rule (N = median archive sample count) assumes every stored solution is re-sampled each "
+                "generation, which for training replicates would mean re-training the whole archive, and "
+                "each child would cost N full trainings")
+        if strategy == "deep_grid":
+            raise UQDConfigError(
+                "deep_grid is not supported with sample_unit='retrain': Deep-Grid estimates performance "
+                "implicitly from its cell population and never re-samples members, so there is no step "
+                "where extra training replicates would enter")
+        _require(strategy in ("map_elites", "archive_sampling"),
+                 "sample_unit='retrain' supports map_elites and archive_sampling only")
+        _require(not reeval["enabled"],
+                 "with sample_unit='retrain' the archive is re-sampled by training top-ups "
+                 "(retrain.extra_replicates_per_generation), not by archive_reeval; disable archive_reeval")
         _require(cfg["offspring_sampling"] == "fixed", "pas_median needs sample_unit='rollout'")
         _require(not cfg["aria"]["enabled"],
                  "ARIA refines one frozen checkpoint; it is not defined for retrain-sampled genes")
+        if strategy == "archive_sampling":
+            _require(retrain["extra_replicates_per_generation"] >= 1,
+                     "archive_sampling with sample_unit='retrain' needs "
+                     "retrain.extra_replicates_per_generation >= 1 (its re-sampling step)")
+        if retrain["max_replicates_per_gene"] is not None:
+            _require(retrain["max_replicates_per_gene"] >= cfg["initial_samples"],
+                     "retrain.max_replicates_per_gene must be >= initial_samples (birth replicates)")
     else:
         _require(cfg["episodes_per_replicate"] is None,
                  "episodes_per_replicate only applies to sample_unit='retrain'")
+        _require(retrain == DEFAULTS["retrain"],
+                 "retrain.* settings only apply to sample_unit='retrain'")
 
     if strategy == "map_elites":
         _require(cfg["depth"] == 1, "map_elites keeps one elite per cell; depth must be 1")
         _require(cfg["offspring_sampling"] == "fixed", "pas_median is only defined for parallel_adaptive_sampling")
-    if strategy in ("archive_sampling", "parallel_adaptive_sampling"):
+    if strategy in ("archive_sampling", "parallel_adaptive_sampling") and unit == "rollout":
         _require(reeval["enabled"], f"{strategy} re-evaluates the archive every generation; "
                                     "archive_reeval.enabled must be true")
         if cfg["category"] in ("paper", "controlled"):
@@ -499,6 +580,7 @@ def validate_uqd_config(cfg):
     _require(budget["mode"] in BUDGET_MODES, f"budget.mode must be one of {BUDGET_MODES}")
     _positive_int(budget["max_offspring_per_generation"], "budget.max_offspring_per_generation", allow_none=True)
     _positive_int(budget["total_env_steps"], "budget.total_env_steps", allow_none=True)
+    _positive_int(budget["total_train_steps"], "budget.total_train_steps", allow_none=True)
     if budget["mode"] == "sampling_size":
         _positive_int(budget["sampling_size"], "budget.sampling_size")
         _require(unit == "rollout", "the sampling-size budget counts episodes; use sample_unit='rollout'")
@@ -524,8 +606,6 @@ def validate_uqd_config(cfg):
              f"final_eval.descriptor_estimator in {FINAL_ESTIMATORS}")
     lo, hi = final["qd_score_bounds"]
     _require(float(hi) > float(lo), "final_eval.qd_score_bounds must be [low, high] with high > low")
-    _require(isinstance(final["retrain_replicates"], int) and final["retrain_replicates"] >= 0,
-             "final_eval.retrain_replicates must be a non-negative integer")
 
     aria = cfg["aria"]
     if aria["enabled"]:

@@ -32,6 +32,12 @@ def run_generation(engine, executor, generation, make_children, train_kwargs):
         run_rollouts_with_retries(engine, executor, requests, generation,
                                   engine.cfg["infra"]["max_retries"], label=f"reeval_g{generation}")
         engine.apply_reevaluation(generation)
+    # sample_unit = retrain: extra from-scratch training replicates for
+    # archived genes, then relocate/rebuild with the updated gene estimates.
+    topups = engine.retrain_topup_specs(generation, plan["topup_jobs"])
+    if topups:
+        _train(engine, executor, topups, generation, train_kwargs)
+        engine.apply_reevaluation(generation)
     parents = engine.select_parents(plan["offspring"])
     children = make_children(parents, generation)
     specs = []

@@ -40,9 +40,12 @@ Children are always retrained from scratch. Weights are never inherited.
 
 **Rollout-only methods estimate how reliable a particular trained policy is.
 They say nothing about how reliable its gene is across training runs.** To
-measure training-seed variation, use the `exp_me_sampling_retrain_n3` preset
-or the optional retraining in the final evaluation. Do not assume that
-training noise dominates until it has been measured.
+estimate how reliably a *gene* produces good policies, use a gene-level
+retraining preset (`sample_unit = "retrain"`, section 3a). The final
+evaluation does **not** retrain anything: it only re-runs existing
+checkpoints on held-out seeds. Training ten seeds of one gene and scoring each
+on the same 100 resets gave mean rewards from about 1,029 to 4,231, so
+training-seed variation can be much larger than episode variation.
 
 ## 2. Configuration
 
@@ -82,7 +85,9 @@ would be silently ignored, and contradictory combinations raise
 | `paper_deep_grid_sampling` | paper | D = 32, N = 8 (App. F-C) | faithful |
 | `paper_archive_sampling` | paper | UQD Alg. 1, D = 2 (App. F-D) | faithful |
 | `paper_parallel_adaptive_sampling` | paper | UQD Alg. 2, D = 2 (App. F-E) | faithful |
-| `exp_me_sampling_retrain_n3` | experimental | MAP-Elites-sampling over 3 training seeds × 10 episodes | our variant |
+| `exp_me_sampling_retrain_n3` | experimental | MAP-Elites-sampling over 3 training seeds × 10 episodes, all at birth, no later top-ups | our variant |
+| `exp_me_retrain_topup` | experimental | MAP-Elites over gene estimates: 2 training seeds at birth, then up to 4 extra from-scratch trainings per generation for the archived genes with the fewest replicates (≤ 10 per gene); genes relocate when their averaged descriptor moves | our variant |
+| `exp_archive_sampling_retrain_topup` | experimental | Archive-sampling's depth-2 archive and rebuild, re-sampled with the same budgeted training top-ups instead of one episode per stored solution | our variant, not UQD Alg. 1 |
 | `exp_map_elites_periodic_reeval` | experimental | MAP-Elites, 10 extra episodes per elite every 5 generations, with relocation | our variant |
 | `exp_map_elites_margin` | experimental | MAP-Elites where a challenger must win by 25 return units | heuristic |
 
@@ -107,6 +112,42 @@ In our pipeline each offspring is also a full TD3 training run. Use
 recorded in the plan log.
 
 ## 3. Samples and statistics (`src/uqd/stats.py`)
+
+### 3a. Gene-level retraining (`sample_unit = "retrain"`)
+
+A *gene solution* collects independent training runs ("replicates") of one
+unchanged gene.
+
+- **One more sample means one more training run from scratch.** `train_rl.py` always builds a fresh TD3 model; earlier weights are never loaded or resumed.
+- **Seeds:** replicate r uses `train_seed(r)` for that gene's next unused index r. Every index and seed is recorded in `issued_seeds` before the job is submitted and is never handed out again, even if the job is lost.
+- **Evaluation:** every replicate of every gene in a run is scored on the same `episodes_per_replicate` reset seeds (`SeedScheme.replicate_eval_seeds`), under the usual CPU evaluation protocol. That list is separate from the training seeds.
+- **Stored per replicate:** training seed, checkpoint path and SHA-256, every episode (seed, return, descriptor, length), the run's mean reward and its mean descriptor.
+- **Gene estimate:**
+  - fitness is the equally weighted mean of the replicates' mean rewards;
+  - `between_training_sd` and `between_training_sem` are computed across those per-run means, not pooled episodes;
+  - with one replicate both are `None` and `uncertainty_known` is false;
+  - extra episodes of an existing replicate change that run's mean but never add a training replicate.
+- **Descriptor:** the per-dimension mean of the replicates' mean descriptors. **Limitation:** if different seeds learn different gaits, this average can land in a cell that none of the gene's trained policies occupies. Per-replicate descriptors are kept in `solutions.json` so this can be checked. Majority-vote placement is not implemented.
+- **When a gene gets another training run:**
+  1. At birth it gets `initial_samples` replicates and becomes eligible only when all of them succeed.
+  2. Then, in every generation g with `g ≥ retrain.topup_start_generation` and `(g − start) % retrain.topup_every == 0`, up to `retrain.extra_replicates_per_generation` top-ups are scheduled before parents are selected.
+  3. Each top-up goes to the eligible archived gene with the fewest scheduled replicates (ties: older gene, then id), skipping genes at `retrain.max_replicates_per_gene`.
+  4. After the top-ups, the archive relocates (MAP-Elites) or rebuilds (depth archive) with the new estimates.
+  5. The archive is never retrained wholesale.
+- **Budget:** `budget.total_train_steps` counts a training job's timesteps when it is *scheduled*, so pending jobs count. Each generation plans its top-ups first, then as many offspring as still fit, and the run stops when not even one training job fits.
+- **Failures:**
+  - A lost job is retried with the same spec and seed, and a result for a replicate that is no longer pending is ignored, so nothing is counted twice.
+  - A top-up lost after its retries keeps the gene's previous estimate, and its index and seed are retired.
+  - A lost *birth* replicate makes the gene `infra_unevaluated`.
+  - A gene-caused failure in any replicate (build error, NaN training, non-finite rollout) disqualifies the gene and removes it from the archive. The failed replicate stays on record.
+- **Supported strategies:**
+  - `map_elites` (birth-only, or with top-ups);
+  - `archive_sampling` (experimental top-up variant; requires `extra_replicates_per_generation ≥ 1` and `archive_reeval` off).
+- **Rejected with an error:**
+  - `parallel_adaptive_sampling`: its median rule assumes the whole archive is re-sampled every generation, and each child would cost N full trainings;
+  - `deep_grid`: it never re-samples members;
+  - ARIA: it refines a single checkpoint;
+  - `retrain.*` settings on rollout presets.
 
 - **Rollout sample**: one episode of one checkpoint under one *evaluation protocol*. The protocol covers the environment, the max steps, the deterministic policy, the reward spec, the descriptor definition and the policy device. Samples from different protocols are never pooled.
 - **Training sample** (`retrain`): one training run, summarised by the mean of its own `episodes_per_replicate` episodes. A gene's estimate counts each training run once. The within-run episode SD is reported separately as `within_run_fitness_sd`.
@@ -224,13 +265,13 @@ Refined weights are saved as new checkpoints with new identities (`aria:<sha>`),
 | search_rollout | [10⁸, 1.1·10⁹) | per-solution blocks of 65 536; sample k uses `block+k` |
 | aria | [1.1·10⁹, 1.5·10⁹) | ARIA rollouts |
 | final_holdout | [1.5·10⁹, 1.9·10⁹) | held-out evaluation, the **same for every run and configuration** |
-| final_train | [1.9·10⁹, 2·10⁹) | held-out retraining |
+| final_train | [1.9·10⁹, 2·10⁹) | reserved; held-out retraining is not implemented |
 
 The search RNG (Python `random`, which also drives gene IDs and LLM temperatures) is seeded from `run_seed` and saved at every checkpoint. The final evaluation refuses to run if any held-out seed was used during the search (`check_disjoint`).
 
 ## 8. Final evaluation (`src/uqd/final_eval.py`)
 
-Every archived checkpoint is rolled out on M held-out seeds (default M = 64; the UQD paper uses 512). Each search cell then becomes an entity:
+Every archived checkpoint is rolled out on M held-out seeds (default M = 64; the UQD paper uses 512). Nothing is retrained: for a retrain-mode gene, each of its existing replicate checkpoints is rolled out and the replicates' held-out estimates are averaged. The cost therefore grows with the number of replicates. Each search cell then becomes an entity:
 - `best_only`: the cell's best solution by search estimate (UQD App. D).
 - `in_cell_selector` (Deep-Grid only): draw j picks a member by roulette and uses that member's j-th episode.
 
@@ -252,7 +293,7 @@ The UQD Reproducibility-Scores normalise variances per cell by the maximum acros
 
 ## 9. Costs (`src/uqd/budget.py`)
 
-Every job is logged in `cost_ledger.json` by category: `initial_train`, `initial_eval`, `reeval`, `retrain_*`, `aria`, `final_*`. Each entry records:
+Every job is logged in `cost_ledger.json` by category: `initial_train`/`initial_eval` (a new gene's birth trainings), `reeval` (extra episodes), `retrain_train`/`retrain_eval` (training top-ups of archived genes), `aria`, `final_eval`. Snapshots also report `train_budget` (reserved and total training steps). Each entry records:
 - the measured env steps (training timesteps, or the sum of episode lengths);
 - the measured wall-clock seconds inside the job;
 - the episode count and the status.
@@ -317,4 +358,6 @@ python scripts/uqd_compare.py <sweep>/runs/* --out-prefix <sweep>/comparison    
 - `run_improved.py`'s engine path has been import-checked, and its engine calls are the same ones the smoke driver exercises. It has not been run end to end with the LLM server.
 - Training jobs run on GPU, so training is not bit-reproducible. Evaluation protocols pin the policy to CPU.
 - Gene-level held-out entities average the replicates' `P(d ∈ cell)` relative to each replicate's own corrected cell.
-- `retrain` sampling is only supported for MAP-Elites-sampling. Re-training archived genes every generation, as Archive-sampling would require, is rejected as too costly.
+- Retrain mode supports `map_elites` and the `archive_sampling` top-up variant only, and never re-trains the whole archive each generation.
+- Retrain-mode gene descriptors are averaged across replicates and may fall in a cell no individual replicate occupies (section 3a).
+- Retrain-mode presets have only been exercised with the fake test world. No cluster training run has used them yet.

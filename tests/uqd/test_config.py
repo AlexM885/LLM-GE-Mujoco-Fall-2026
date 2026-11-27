@@ -55,7 +55,7 @@ def test_search_override_relabels_as_experimental():
     ("controlled_archive_sampling", {"archive_reeval": {"enabled": False}}, "must be true"),
     ("controlled_parallel_adaptive_sampling", {"offspring_sampling": "fixed"}, "pas_median"),
     ("controlled_baseline", {"sample_unit": "retrain"}, "episodes_per_replicate"),
-    ("controlled_archive_sampling", {"sample_unit": "retrain", "episodes_per_replicate": 5}, "only supported"),
+    ("controlled_archive_sampling", {"sample_unit": "retrain", "episodes_per_replicate": 5}, "disable archive_reeval"),
     ("controlled_baseline", {"budget": {"sampling_size": 100}}, "fixed_offspring"),
     ("controlled_baseline", {"deep_grid_replacement": "oldest"}, "only applies"),
     ("controlled_baseline", {"pas_max_samples": 4}, "only apply"),

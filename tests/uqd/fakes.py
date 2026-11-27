@@ -27,9 +27,14 @@ class FakeWorld:
         self.infra_fail_plan = dict(infra_fail_plan or {})
         self.rollout_calls = []
         self.train_calls = []
+        # Optional: (gene, train_seed) -> (fitness, descriptor) for the policy a
+        # given training seed produces, to model training-seed variability.
+        self.train_truth = None
 
-    def episode(self, gene, seed):
+    def episode(self, gene, seed, train_seed=None):
         f, d = self.truths[gene]
+        if self.train_truth is not None and train_seed is not None:
+            f, d = self.train_truth(gene, train_seed)
         rng = np.random.default_rng(derive_int(gene, int(seed)))
         dd = np.clip(np.array(d) + rng.normal(0, self.descriptor_noise, 2), 0, 1)
         return {"seed": int(seed), "return": float(f + rng.normal(0, self.fitness_noise)),
@@ -64,13 +69,14 @@ class FakeExecutor:
         return out
 
     def run_train(self, spec, timesteps, env_id, eval_max_steps, model_dir, stats_dir):
-        self.world.train_calls.append((spec.gene_id, spec.train_seed, spec.eval_seed, spec.eval_episodes))
+        self.world.train_calls.append((spec.gene_id, spec.train_seed, spec.eval_seed, spec.eval_episodes,
+                                       getattr(spec, "purpose", "birth")))
         if self.world._consume_infra(spec.solution_id):
             return None, "job_lost"
         if spec.gene_id in self.world.build_fail_genes:
             return {"status": "failed", "failure_kind": "gene_build_error", "train_time_sec": 1.0}, None
         seeds = [spec.eval_seed + k for k in range(spec.eval_episodes)]
-        eps = [self.world.episode(spec.gene_id, s) for s in seeds]
+        eps = [self.world.episode(spec.gene_id, s, spec.train_seed) for s in seeds]
         return {
             "status": "ok", "timesteps": timesteps, "eval_seeds": seeds, "episodes": eps,
             "eval_env_steps": 100 * len(eps), "train_wall_sec": 2.0, "eval_wall_sec": 0.1,
