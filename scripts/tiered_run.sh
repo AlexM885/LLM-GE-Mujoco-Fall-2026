@@ -4,7 +4,8 @@
 #
 #   scripts/tiered_run.sh <tier> <repeat> [--dry-run | --resume]
 #
-#   tier    control | vlm | emitters | sliding
+#   tier    control | vlm | emitters | sliding | claude | vlmrepair
+#           (claude, vlmrepair: docs/VLM_REPAIR_TIER.md)
 #   repeat  1, 2, 3, ...  (sets the run name cap_<tier>_r<repeat> and the training seed)
 #
 # --dry-run prints the settings and the jobs it would submit, and submits nothing.
@@ -23,8 +24,8 @@ cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 
 TIER="${1:-}"; REPEAT="${2:-}"; DRY=0; RESUME=0
 case "${3:-}" in --dry-run) DRY=1 ;; --resume) RESUME=1 ;; "") ;; *) sed -n '2,20p' "$0"; exit 1 ;; esac
-if [[ ! "$TIER" =~ ^(control|vlm|emitters|sliding)$ ]] || [[ ! "$REPEAT" =~ ^[1-9][0-9]*$ ]]; then
-    sed -n '2,20p' "$0"; exit 1
+if [[ ! "$TIER" =~ ^(control|vlm|emitters|sliding|claude|vlmrepair)$ ]] || [[ ! "$REPEAT" =~ ^[1-9][0-9]*$ ]]; then
+    sed -n '2,21p' "$0"; exit 1
 fi
 
 # ---------------------------------------------------------------------------
@@ -70,6 +71,18 @@ case "$TIER" in
     vlm)      export LLMGE_USE_VLM=1 ;;
     emitters) export USE_LLM_EMITTERS=1 ;;
     sliding)  export LLMGE_SLIDING_BOUNDARIES=1 ;;
+    claude|vlmrepair)
+        # LLM = Claude through the request spool (src/llm_utils.py), answered by the relay
+        # scripts/llm_relay.py on a machine with the claude CLI. No LLM server job.
+        export LLMGE_LLM_SPOOL="${LLMGE_LLM_SPOOL:-$(readlink -f ~/scratch)/multiaux/spool}"
+        # Both tiers film every gene's best and worst seed, so their gene jobs do the same work.
+        export LLMGE_GENE_CAPTURE=1
+        if [ "$TIER" = vlmrepair ]; then
+            export LLMGE_MUTATION_EVIDENCE=vlm
+            # A parent is "failing" below 60% of the default configuration's score at this
+            # budget (Walker2d-v5, 300k steps: 5,001 over 40 seeds, src/mutation_evidence.py).
+            export LLMGE_EVIDENCE_BELOW=3000
+        fi ;;
 esac
 
 # Repeat: own run name and training seeds (repeat 1: seeds 0-2, repeat 2: 1000-1002, ...).
@@ -86,7 +99,10 @@ export GPU_JOBS="$LLMGE_POP_SIZE"
 # Each run gets its own server port, so two servers on one node never clash.
 export LLMGE_PORT=$(( 8100 + $(printf '%s' "$RUN" | cksum | cut -d' ' -f1) % 800 ))
 
-if [ -n "${LLMGE_HOSTNAME_FILE:-}" ]; then
+if [ -n "${LLMGE_LLM_SPOOL:-}" ]; then
+    SERVERS=0                                  # request spool: no LLM server at all
+    unset LLMGE_HOSTNAME_FILE
+elif [ -n "${LLMGE_HOSTNAME_FILE:-}" ]; then
     SERVERS=0                                  # shared server: start none, wait for it
     [ -r "$LLMGE_HOSTNAME_FILE" ] || echo "WARNING: $LLMGE_HOSTNAME_FILE not readable yet; controllers will wait for it" >&2
     # The server's port: LLMGE_SHARED_PORT, else the port file scripts/shared_server.sh writes next to

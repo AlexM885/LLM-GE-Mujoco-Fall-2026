@@ -310,6 +310,8 @@ def wait_for_llm_server(timeout=3600, check_interval=10):
     """Wait for local LLM server hostname file and HTTP endpoint to become ready."""
     global LLM_SERVER_READY
 
+    if os.getenv("LLMGE_LLM_SPOOL", "").strip():
+        return True  # LLM calls go through the request spool (src/llm_utils.py): no server
     if not LOCAL_LLM:
         return True
     # Checked before every LLM job, not just once: a server job can end or crash
