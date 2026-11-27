@@ -1,4 +1,5 @@
 __pycache__/
+.scratch/
 xXx*
 network_xXx*
 sota/ExquisiteNetV2/cifar-10-batches-py
@@ -58,9 +59,11 @@ sota/ExquisiteNetV2/cifar-10-python/
 *.code-workspace
 mujoco_rl_output
 previous_runs
+baseline_runs/
 run.sh 
 server.sh
 island_controller.sbatch
 templates/**/mutant*.sh
 src/mixt.sh 
 hostname.log
+sota/XQC/llmge/stats/

@@ -88,3 +88,47 @@ def test_aria_budget_label():
     paper = dict(PRESETS["controlled_baseline_aria"]["aria"], n_samples=1440, n_grad_steps=75,
                  sigma=0.01, mirrored=True, max_completion_cells=None)
     assert aria_budget_label(paper) == "aria_paper_budget"
+
+
+# --- run options an engine preset can run with (check_engine_run_options) ---
+from src.cfg.uqd_presets import check_engine_run_options  # noqa: E402
+
+_OK_OPTIONS = dict(seed="td3", robot="walker2d", use_vlm=False, sliding_boundaries=False,
+                   pareto_front_per_cell=False, genes_per_job=1, use_llm_emitters=True,
+                   emitters_set_explicitly=False, max_successful_evals=1000,
+                   total_timesteps_set_explicitly=False)
+
+
+def test_engine_switches_off_default_emitters_and_eval_budget():
+    cfg = resolve_uqd_config("controlled_baseline", population_size=4)
+    assert check_engine_run_options(cfg, **_OK_OPTIONS) == {"USE_LLM_EMITTERS": False,
+                                                            "MAX_SUCCESSFUL_EVALS": 0}
+
+
+def test_legacy_preset_keeps_every_run_option():
+    cfg = resolve_uqd_config("legacy_baseline")
+    opts = dict(_OK_OPTIONS, seed="xqc", use_vlm=True, genes_per_job=8)
+    assert check_engine_run_options(cfg, **opts) == {"USE_LLM_EMITTERS": True, "MAX_SUCCESSFUL_EVALS": 1000}
+
+
+@pytest.mark.parametrize("change, match", [
+    ({"seed": "xqc"}, "LLMGE_SEED"),
+    ({"robot": "halfcheetah"}, "LLMGE_ROBOT"),
+    ({"use_vlm": True}, "LLMGE_USE_VLM"),
+    ({"sliding_boundaries": True}, "SLIDING_BOUNDARIES"),
+    ({"pareto_front_per_cell": True}, "PARETO_FRONT_PER_CELL"),
+    ({"genes_per_job": 4}, "GENES_PER_JOB"),
+    ({"emitters_set_explicitly": True}, "USE_LLM_EMITTERS=0"),
+    ({"total_timesteps_set_explicitly": True}, "MUJOCO_TOTAL_TIMESTEPS"),
+])
+def test_engine_rejects_incompatible_run_options(change, match):
+    cfg = resolve_uqd_config("controlled_archive_sampling", population_size=4)
+    with pytest.raises(UQDConfigError, match=match):
+        check_engine_run_options(cfg, **dict(_OK_OPTIONS, **change))
+
+
+def test_explicitly_disabled_options_are_accepted():
+    cfg = resolve_uqd_config("exp_me_retrain_topup", population_size=4)
+    opts = dict(_OK_OPTIONS, use_llm_emitters=False, emitters_set_explicitly=True,
+                max_successful_evals=0, total_timesteps_set_explicitly=True)
+    assert check_engine_run_options(cfg, **opts)["USE_LLM_EMITTERS"] is False

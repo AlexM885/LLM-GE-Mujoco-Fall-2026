@@ -143,6 +143,41 @@ def split_file(filename):
 
     return parts
 
+def _chunk_interface(code):
+    """Top-level functions (with their argument names) and classes of a chunk."""
+    import ast
+    names = {}
+    for node in ast.parse(code).body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            names[node.name] = ("def", [a.arg for a in node.args.args])
+        elif isinstance(node, ast.ClassDef):
+            names[node.name] = ("class", None)
+    return names
+
+
+def chunk_interface_problem(parent_chunk, new_chunk):
+    """Why an LLM-rewritten chunk would break the gene, or None if it keeps it whole.
+
+    The rewritten chunk must parse and still define every top-level function
+    and class of the parent chunk, with the same arguments (the trainers call
+    e.g. get_xqc_kwargs() / get_td3_kwargs() by name, without arguments).
+    """
+    try:
+        parent = _chunk_interface(parent_chunk)
+    except SyntaxError:
+        return None  # nothing reliable to compare against
+    try:
+        new = _chunk_interface(new_chunk)
+    except SyntaxError as e:
+        return f"generated chunk does not parse ({e.msg}, line {e.lineno})"
+    for name, (kind, args) in parent.items():
+        if name not in new:
+            return f"generated chunk no longer defines {name}"
+        if new[name] != (kind, args):
+            return f"generated chunk changed the signature of {name} ({new[name][1]} instead of {args})"
+    return None
+
+
 def str2bool(v):
     if isinstance(v, bool):
         return v
@@ -530,29 +565,31 @@ def submit_mixtral_local(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15
 
     headers = {"Content-Type": "application/json"}
 
-    llm_hostname = get_llm_server_hostname()
-    
-    print(llm_hostname)
-
-    server_url = f"http://{llm_hostname}:{PORT}/generate"
-    
-    try:
-        response = requests.post(server_url, headers=headers, json=payload)
-        
-        if response.status_code == 200:
-            output_txt = response.json().get("generated_text", "No output received.")
-            print(f'{response.json().get("response_time_sec", "-1")} sec')
-            if return_gen is False:
-                return output_txt
-            else:
-                return output_txt, generate_text
-        else:
+    # Retry while the server is down or still loading (e.g. a replacement server
+    # job took over hostname.log), re-reading the hostname on every attempt.
+    retry_seconds = int(os.getenv("LLM_REQUEST_RETRY_SECONDS", "3600"))
+    start = time.time()
+    while True:
+        llm_hostname = get_llm_server_hostname()
+        print(llm_hostname)
+        server_url = f"http://{llm_hostname}:{PORT}/generate"
+        try:
+            response = requests.post(server_url, headers=headers, json=payload)
+            if response.status_code == 200:
+                output_txt = response.json().get("generated_text", "No output received.")
+                print(f'{response.json().get("response_time_sec", "-1")} sec')
+                if return_gen is False:
+                    return output_txt
+                else:
+                    return output_txt, generate_text
             print(f"Error: {response.status_code}")
             print(response.text)
+        except requests.exceptions.RequestException as e:
+            print(f"Request failed: {e}")
+        if time.time() - start > retry_seconds:
             return None
-    except requests.exceptions.RequestException as e:
-        print(f"Request failed: {e}")
-        return None
+        print("Retrying LLM request in 30 s", flush=True)
+        time.sleep(30)
 
 def submit_deepseek_local(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15, server_url=None, return_gen=False):
     if server_url is None:

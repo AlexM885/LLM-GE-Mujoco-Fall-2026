@@ -60,6 +60,18 @@ combination stops the run before any job is submitted.
 | `MUJOCO_RUN_SEED` | 0 | replicate seed for engine presets |
 | `MUJOCO_UQD_RUN_DIR` | `mujoco_rl_output/uqd/<preset>_seed<R>` | where everything about a run is written |
 
+**Run options** (`src/cfg/run_options.py`). Engine presets run TD3 on
+Walker2d and do their own parent selection and budgeting, so at import
+`check_engine_run_options` raises `UQDConfigError` for `LLMGE_SEED=xqc`, a
+robot other than Walker2d, `LLMGE_USE_VLM`, `LLMGE_SLIDING_BOUNDARIES`,
+`LLMGE_PARETO_FRONT_PER_CELL` and `LLMGE_GENES_PER_JOB > 1`. The LLM emitters
+and the successful-evals budget (`MUJOCO_TOTAL_TIMESTEPS`) are on by default
+and are switched off for engine presets; setting either explicitly is an
+error. Use `budget.total_train_steps` / `budget.total_env_steps` instead. The
+legacy preset accepts every run option. Engine runs also skip the
+controller's `inflight_gen_<g>.pkl` resume, `generation_stats.csv`,
+milestones and the VLM step: they resume from `engine_state.pkl`.
+
 Mutually exclusive choices are named settings: `archive_strategy`,
 `sample_unit`, `offspring_sampling`, `deep_grid_replacement`,
 `replacement.rule` and `budget.mode`. Independent features are flags:

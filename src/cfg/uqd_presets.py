@@ -621,6 +621,50 @@ def validate_uqd_config(cfg):
     return cfg
 
 
+def check_engine_run_options(cfg, *, seed, robot, use_vlm, sliding_boundaries, pareto_front_per_cell,
+                             genes_per_job, use_llm_emitters, emitters_set_explicitly,
+                             max_successful_evals, total_timesteps_set_explicitly):
+    """Check the run options (src/cfg/run_options.py) an engine preset can run with.
+
+    The engine (src/uqd) trains TD3 genes with sota/MujocoRL/train_rl.py, one
+    training job per spec, on Walker2d's foot-contact grid, and selects
+    parents and counts budget itself. Options that change the learner, the
+    reward, the job layout, the archive or parent selection would be silently
+    bypassed, so they raise UQDConfigError. Two options that are on by default
+    are switched off instead, unless they were set explicitly:
+
+    * USE_LLM_EMITTERS: the engine's strategy selects parents.
+    * MAX_SUCCESSFUL_EVALS (from MUJOCO_TOTAL_TIMESTEPS): the engine has its
+      own budgets, budget.total_env_steps and budget.total_train_steps.
+
+    Returns {"USE_LLM_EMITTERS": ..., "MAX_SUCCESSFUL_EVALS": ...} to apply.
+    The legacy preset does not use the engine and accepts every option.
+    """
+    if cfg["archive_strategy"] == "legacy_map_elites":
+        return {"USE_LLM_EMITTERS": use_llm_emitters, "MAX_SUCCESSFUL_EVALS": max_successful_evals}
+    name = cfg["name"]
+    _require(seed == "td3", f"{name}: the UQD engine trains TD3 genes (sota/MujocoRL/train_rl.py); "
+                            f"LLMGE_SEED={seed!r} is not supported. Set LLMGE_SEED=td3")
+    _require(robot == "walker2d", f"{name}: the UQD engine's reward spec and final-eval bounds are "
+                                  f"Walker2d's; LLMGE_ROBOT={robot!r} is not supported")
+    _require(not use_vlm, f"{name}: LLMGE_USE_VLM changes the training reward between generations; "
+                          "the engine's rollout protocol assumes a fixed reward. Set LLMGE_USE_VLM=0")
+    _require(not sliding_boundaries, f"{name}: sliding boundaries run their own driver (run_mesb.py). "
+                                     "Set LLMGE_SLIDING_BOUNDARIES=0")
+    _require(not pareto_front_per_cell, f"{name}: the engine has its own archive; "
+                                        "set LLMGE_PARETO_FRONT_PER_CELL=0")
+    _require(int(genes_per_job) == 1, f"{name}: the engine submits one training job per replicate; "
+                                      f"LLMGE_GENES_PER_JOB={genes_per_job} would be ignored. Set it to 1")
+    _require(not (use_llm_emitters and emitters_set_explicitly),
+             f"{name}: the engine's archive strategy selects parents, so the LLM emitters would be "
+             "ignored. Set USE_LLM_EMITTERS=0")
+    _require(not (max_successful_evals and total_timesteps_set_explicitly),
+             f"{name}: MUJOCO_TOTAL_TIMESTEPS (the legacy successful-evals budget) is not used by the "
+             "engine. Unset it and use budget.total_train_steps or budget.total_env_steps in "
+             "MUJOCO_UQD_OVERRIDES")
+    return {"USE_LLM_EMITTERS": False, "MAX_SUCCESSFUL_EVALS": 0}
+
+
 def aria_budget_label(aria_cfg):
     """'aria_paper_budget' only when every budget setting matches the paper."""
     matches = all(aria_cfg.get(key) == value for key, value in PAPER_ARIA_BUDGET.items())
