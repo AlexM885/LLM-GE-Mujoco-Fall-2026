@@ -374,6 +374,16 @@ def submit_bash(file_path, **kwargs):
 
     create_bash_file(file_path, **kwargs)
     result = subprocess.run([RUN_COMMAND, file_path], capture_output=True, text=True)
+    # The account may hold only so many submitted jobs (PACE QOS: 50). Two runs on one
+    # account can reach it; then wait for room instead of losing the individual.
+    waited = 0
+    while (result.returncode != 0 and "MaxSubmitJob" in (result.stderr or "")
+           and waited < int(os.getenv("LLMGE_SUBMIT_WAIT_SECONDS", str(6 * 3600)))):
+        if waited == 0:
+            print("\t‣ Job limit of the account reached; waiting for room to submit", flush=True)
+        time.sleep(60)
+        waited += 60
+        result = subprocess.run([RUN_COMMAND, file_path], capture_output=True, text=True)
     local_output = None
     if result.returncode == 0 and LOCAL:
         local_output = result.stdout.strip()
