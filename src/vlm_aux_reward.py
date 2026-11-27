@@ -68,6 +68,11 @@ except ImportError:  # pragma: no cover - path fallback
     )
 
 try:
+    from src.video_observer import make_observer, observer_config
+except ImportError:  # pragma: no cover - path fallback
+    from video_observer import make_observer, observer_config
+
+try:
     from aux_reward_sandbox import AuxRewardSandboxError, validate_aux_reward_code
 except ImportError:  # pragma: no cover
     from sota.MujocoRL.aux_reward_sandbox import (  # type: ignore
@@ -392,10 +397,8 @@ def emit_aux_reward(
                                           "google/gemma-3-27b-it")
         resolved_revision = model_revision or _cfg("OBSERVER_MODEL_REVISION",
                                                    "main")
-        observer = HFObserver(
-            model_id=resolved_model,
-            revision=resolved_revision,
-            dtype=dtype,
+        observer = make_observer(
+            resolved_model, resolved_revision, dtype=dtype,
             max_new_tokens=max_new_tokens,
         )
 
@@ -475,6 +478,7 @@ def emit_aux_reward(
         "attempts": attempt,
         "validation": validation,
         "fallback_reason": None,
+        "observer_config": observer_config(observer),
         "raw_response": raw_response[:4000],
         "created_at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
     }
