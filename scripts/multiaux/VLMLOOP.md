@@ -718,3 +718,40 @@ loop again, on new starting populations.
   the other. With the starting population as the unit, a paired test is
   reported only from 4 pairs up (the first pair included); below that, each
   pair is shown by itself.
+
+### Replication, pair 2 (`vl_pop1`): result (2026-11-27)
+
+Generation 0: 8 of 10 genes trained (two hit the 3.5 h limit, one of them the
+gene given the temperature fault). The archive started with four cells, one of
+them a failing gene (the batch-size-16 fault, 1,628). The relay on the local
+machine stopped twice (2026-11-21 and 2026-11-23); generations without model
+answers were set aside (`<run>/outage_20261121/`) and rerun, except the vlm
+run's generation 8, which stayed empty. The runs are therefore compared at
+generation 7, and the text run's own generation 8 is shown beside it.
+
+| | text (gen 1-7) | vlm (gen 1-7) | text (gen 1-8) |
+|---|---|---|---|
+| offspring evaluated / trained | 55 / 55 | 51 / 51 | 65 / 65 |
+| mean fitness | 2,902 | 3,795 | 2,898 |
+| at least 3,000 | 24 (44%) | 42 (82%) | 30 (46%) |
+| below 2,250 | 21 | 1 | 24 |
+| below 1,500 | 5 | 0 | 8 |
+| archive cells | 14 | 8 | 15 |
+| cells whose elite is at least 3,000 | 5 | 6 | 5 |
+| mean elite | 2,657 | 3,688 | 2,537 |
+| QD score | 37,199 | 29,500 | 38,058 |
+| best gene | 4,875 | 4,897 | 4,875 |
+
+- **Offspring quality replicates**: 82% of the vlm run's children walk against
+  44%, and one child falls below 2,250 against 21 (first pair: 85% against
+  60%, 0 against 10 below 1,500).
+- **The QD score does not**: the text run's failing children land in new cells
+  and each adds to the sum (14 cells against 8). Counting cells with a walking
+  elite, the runs are level (5 and 6). In the first pair the vlm run had the
+  higher QD score with fewer cells; here it has the lower one. QD score on
+  this archive rewards filling cells with walkers that fall.
+- **Best gene tied again.**
+- Not rerun on fresh seeds; the vlm run is one generation short.
+
+Two pairs, same direction on offspring quality and mean elite, opposite on QD
+score. A paired test across starting populations still needs more pairs.
