@@ -39,7 +39,66 @@ def clean_code_from_llm(code_from_llm):
         return "ERROR"  # Return ERROR
         #return ""
 
+#: LLM request spool (scripts/tiered_run.sh, tiers "claude" and "vlmrepair"; docs/VLM_REPAIR_TIER.md).
+#: With LLMGE_LLM_SPOOL set to a directory, every LLM call of the run is written there as a
+#: request file and answered by a relay outside the cluster, instead of going to the LLM server.
+LLM_SPOOL = os.getenv("LLMGE_LLM_SPOOL", "").strip()
+#: How long one request waits for its answer. Long on purpose: a relay outage should pause
+#: the run, not empty a generation (LLM jobs have an 8 h wall time).
+LLM_SPOOL_TIMEOUT_SECONDS = int(os.getenv("LLMGE_LLM_SPOOL_TIMEOUT_SECONDS", str(6 * 3600)))
+#: Extra fields the next spool request carries (llm_mutation.py puts the parent's evidence
+#: here); reset by the caller.
+SPOOL_REQUEST_EXTRA = {}
+
+
+def submit_spool(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15, server_url=None, return_gen=False,
+                 timeout=None):
+    """One LLM call through the request spool.
+
+    Writes LLM_SPOOL/requests/<id>.json ({"id", "prompt", sampling settings, plus
+    SPOOL_REQUEST_EXTRA}) and waits for LLM_SPOOL/responses/<id>.json
+    ({"generated_text": ...}). Both files are renamed into place, so neither side
+    reads a partial file. Returns None after the timeout without an answer.
+    """
+    import json
+    import uuid
+    timeout = LLM_SPOOL_TIMEOUT_SECONDS if timeout is None else timeout
+    req_dir, resp_dir = os.path.join(LLM_SPOOL, "requests"), os.path.join(LLM_SPOOL, "responses")
+    os.makedirs(req_dir, exist_ok=True)
+    os.makedirs(resp_dir, exist_ok=True)
+    rid = f"{time.strftime('%Y%m%dT%H%M%S')}_{uuid.uuid4().hex[:10]}"
+    request = {"id": rid, "prompt": prompt, "max_new_tokens": max_new_tokens, "temperature": temperature,
+               "top_p": top_p, "created": time.time(), "slurm_job_id": os.getenv("SLURM_JOB_ID"),
+               "run": os.getenv("LLMGE_RUN"), **SPOOL_REQUEST_EXTRA}
+    tmp = os.path.join(req_dir, f".{rid}.tmp")
+    with open(tmp, "w") as f:
+        json.dump(request, f)
+    os.replace(tmp, os.path.join(req_dir, f"{rid}.json"))
+    print(f"LLM spool request {rid} ({len(prompt)} chars"
+          f"{', with evidence' if request.get('evidence') else ''}); waiting for the relay", flush=True)
+    resp_path = os.path.join(resp_dir, f"{rid}.json")
+    start = time.time()
+    while time.time() - start < timeout:
+        if os.path.exists(resp_path):
+            try:
+                with open(resp_path) as f:
+                    response = json.load(f)
+            except ValueError:
+                time.sleep(2)
+                continue
+            text = response.get("generated_text")
+            print(f"LLM spool answer {rid} after {time.time() - start:.0f} s: model {response.get('model')}, "
+                  f"{response.get('n_images', 0)} images, error {response.get('error')}", flush=True)
+            return (text, text) if return_gen else text
+        time.sleep(5)
+    print(f"LLM spool request {rid}: no answer after {timeout} s", flush=True)
+    return (None, None) if return_gen else None
+
+
 def get_llm_code_generator(llm_model):
+    # A run with a request spool sends every LLM call there.
+    if LLM_SPOOL:
+        return submit_spool, llm_code_qc_hf
     # Prefer the local uvicorn-hosted model when configured
     if LOCAL_LLM:
         if llm_model in (LLM_MIXTRAL, LLM_LLAMA3, 'llama3.3'):

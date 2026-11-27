@@ -22,6 +22,9 @@ launch it with EVAL_RUNLINE:
    mean_reward = mean over seeds of each seed's 10-episode deterministic return;
    std_reward = std of those per-seed means; param_count = actor parameters.
    Any failure writes the -999999 sentinel row instead, like train_rl.py.
+4. With LLMGE_GENE_CAPTURE=1, films one episode of the gene's best and worst seed into
+   <run dir>/capture (capture_evidence_rollout.py) for the evidence repair
+   (docs/VLM_REPAIR_TIER.md). A failed capture never fails the gene.
 """
 
 import os
@@ -261,6 +264,67 @@ def write_results(gene_id, row, stats):
         json.dump(stats, f, indent=2)
 
 
+#: Frames filmed per seed for the mutation evidence (LLMGE_GENE_CAPTURE=1):
+#: steps 400, 408, ..., 520 of one episode (the last 16 before a fall if the
+#: episode ends earlier), legs recoloured, as in scripts/multiaux/MUTATOR.md.
+CAPTURE_CLIP = {"start": 400, "frames": 16, "stride": 8}
+
+
+def capture_evidence(run_dir, env, per_seed, timesteps):
+    """Film one episode of the best and of the worst seed into run_dir/capture.
+
+    Writes capture/capture.json (read by src/mutation_evidence.py) once the
+    clips exist. Runs before the results file is written, so a gene the
+    controller can select as a parent already has its frames. Never fails the
+    gene: any problem is printed and the gene keeps its results.
+    """
+    import shutil
+    try:
+        order = sorted(range(len(per_seed)), key=lambda i: per_seed[i])
+        roles = [("best", order[-1])] + ([("worst", order[0])] if len(order) > 1 else [])
+        cap_root = os.path.join(run_dir, "capture")
+        os.makedirs(cap_root, exist_ok=True)
+        child_env = dict(os.environ, MUJOCO_GL="egl", PYOPENGL_PLATFORM="egl")
+        clips, dt = [], 0.008
+        for role, index in roles:
+            out = os.path.join(cap_root, role)
+            shutil.rmtree(out, ignore_errors=True)
+            cmd = [sys.executable, os.path.join(HERE, "capture_evidence_rollout.py"), "--run-dir", run_dir,
+                   "--seed-index", str(index), "--env", env, "--out-dir", out, "--episodes", "1",
+                   "--max-steps", "1000", "--frame-mode", "clip", "--clip-start", str(CAPTURE_CLIP["start"]),
+                   "--clip-frames", str(CAPTURE_CLIP["frames"]), "--clip-stride", str(CAPTURE_CLIP["stride"]),
+                   "--recolor-legs", "--render-episodes", "1"]
+            with open(os.path.join(cap_root, f"{role}.log"), "w") as log:
+                proc = subprocess.run(cmd, cwd=HERE, stdout=log, stderr=subprocess.STDOUT, env=child_env,
+                                      timeout=1200)
+            manifest_path = os.path.join(out, "manifest.json")
+            if proc.returncode != 0 or not os.path.exists(manifest_path):
+                print(f"capture of the {role} seed failed (exit {proc.returncode}); see {cap_root}/{role}.log")
+                continue
+            with open(manifest_path) as f:
+                manifest = json.load(f)
+            with open(os.path.join(out, "telemetry.json")) as f:
+                episode = json.load(f)["episodes"][0]
+            dt = episode.get("dt", dt)
+            clips.append({"role": role, "seed_index": index, "final_return": per_seed[index],
+                          "episode_return": episode["return"], "episode_steps": episode["steps"],
+                          "terminated": bool(episode["terminated"]), "clip_source": episode.get("clip_source"),
+                          "frame_steps": [fr["step"] for fr in manifest["frame_index"]],
+                          "frames": [os.path.join(role, fr["file"]) for fr in manifest["frame_index"]]})
+        if not clips:
+            return
+        record = {"gene_id": os.path.basename(run_dir), "env": env, "timesteps": timesteps,
+                  "num_seeds": len(per_seed), "mean_return": sum(per_seed) / len(per_seed),
+                  "per_seed_return": list(per_seed), "clip": CAPTURE_CLIP, "dt": dt, "clips": clips}
+        tmp = os.path.join(cap_root, ".capture.json.tmp")
+        with open(tmp, "w") as f:
+            json.dump(record, f, indent=1)
+        os.replace(tmp, os.path.join(cap_root, "capture.json"))
+        print(f"capture: {', '.join(c['role'] + ' seed ' + str(c['seed_index']) for c in clips)} -> {cap_root}")
+    except Exception as e:  # noqa: BLE001 - evidence is optional, the gene's results are not
+        print(f"capture failed: {e!r}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Train an LLM-GE XQC gene")
     parser.add_argument("-network", required=True, help='Module path like "models.network_XXXX"')
@@ -332,6 +396,10 @@ def main():
                  foot_geom_names=desc["foot_geom_names"],
                  foot_contact=[desc["foot_contact_0"], desc["foot_contact_1"]],
                  actor=os.path.join(run_dir, "actor.pkl"))
+    if os.environ.get("LLMGE_GENE_CAPTURE", "").strip().lower() in ("1", "true", "yes", "on"):
+        # Frames for the evidence repair (src/mutation_evidence.py). Before the results
+        # file, so a gene the controller can pick as a parent already has them.
+        capture_evidence(run_dir, args.env, per_seed, args.timesteps)
     write_results(gene_id, row, stats)
     print(f"Mean reward: {mean_reward}, Std: {std_reward}, Params: {desc['actor_params']}, "
           f"Distance: {desc['mean_distance']}, CtrlCost: {desc['mean_control_cost']}, Time: {train_time:.1f}s")

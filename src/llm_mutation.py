@@ -19,6 +19,170 @@ from utils.print_utils import box_print
 from llm_utils import (chunk_interface_problem, split_file, submit_mixtral, submit_mixtral_hf,
                        llm_code_qc, str2bool, generate_augmented_code, 
                        extract_note, clean_code_from_llm, retrieve_base_code)
+import llm_utils
+import mutation_evidence
+
+# ---------------------------------------------------------------------------
+# Evidence repair (LLMGE_MUTATION_EVIDENCE=vlm; docs/VLM_REPAIR_TIER.md)
+#
+# A parent that trained but scores below LLMGE_EVIDENCE_BELOW is not mutated
+# blind. A vision-language model is shown the whole gene together with how it
+# trained (learning-curve plot) and how it moves (rollout frames of its best
+# and worst seed), and rewrites one or both gene functions. Every other
+# mutation, and any case where this step yields no valid child, goes through
+# the stock operator below, unchanged.
+# ---------------------------------------------------------------------------
+#: The two chunks of an XQC gene, by the function each defines.
+GENE_FUNCTIONS = ("get_architecture_kwargs", "get_xqc_kwargs")
+#: The repair prompt names one group of settings, drawn uniformly, as its
+#: starting point; the evidence may point the model elsewhere.
+MUTATION_FOCI = (
+    ("network_size", "the network size: hidden_dims_critic and hidden_dims_actor (width and depth)"),
+    ("network_structure", "the networks' normalisation and structure: use_batch_norm, use_weight_norm, "
+                          "use_layer_norm, pre_activation_bn, normalize_last_layer, skip_connections"),
+    ("learning_rates", "the learning rates and their schedule: actor_lr, critic_lr, lr_end"),
+    ("update_rules", "the target and policy updates: tau, policy_delay"),
+    ("exploration", "exploration: init_temperature"),
+    ("replay", "the replay ratio and batch: updates_per_step, batch_size"),
+)
+FOCUS_SENTENCE = ("Focus of this mutation, drawn at random: {}. Make your change there, unless evidence shown "
+                  "above about how this gene trains and moves points to a different cause of its limits; "
+                  "without such evidence, stay with the focus.")
+GENE_RULES_PATH = "templates/Mujoco/XQC_ConstantRules_gene.txt"
+GENE_TEMPLATES = "templates/Mujoco/XQC/*.txt"
+
+
+def _function_sources(code):
+    """{name: source} of the top-level functions of ``code``; {} if it does not parse."""
+    import ast
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return {}
+    lines = code.splitlines()
+    return {node.name: "\n".join(lines[node.lineno - 1:node.end_lineno])
+            for node in tree.body if isinstance(node, ast.FunctionDef)}
+
+
+def _same_code(a, b):
+    import ast
+    try:
+        return ast.dump(ast.parse(a)) == ast.dump(ast.parse(b))
+    except SyntaxError:
+        return False
+
+
+def _cost_cap_note(parent_id):
+    """One sentence if the parent was trained with settings shrunk by the cost cap, else ''."""
+    import json
+    path = os.path.join(ROOT_DIR, "sota", "XQC", "llmge", "stats", f"{parent_id}_stats.json")
+    try:
+        with open(path) as f:
+            changed = (json.load(f).get("cost_cap") or {}).get("changed") or {}
+    except (OSError, ValueError):
+        return ""
+    if not changed:
+        return ""
+    edits = ", ".join(f"{key} {old} -> {new}" for key, (old, new) in changed.items())
+    return ("This gene was over the training-cost cap, so it was trained with these settings changed from "
+            f"what the code shows: {edits}.")
+
+
+def evidence_repair(parts, input_filename, output_filename, top_p, temperature):
+    """Try the evidence repair of this parent; True if it wrote the child.
+
+    False (the caller then runs the stock mutation) when the run has no
+    evidence option, the parent has no evidence (an untrained crossover
+    child, a failed gene), it scores at or above LLMGE_EVIDENCE_BELOW, or the
+    model's answer is missing, invalid or changes nothing.
+    """
+    if os.getenv("LLMGE_MUTATION_EVIDENCE", "none").strip().lower() != "vlm" or not llm_utils.LLM_SPOOL:
+        return False
+    below = os.getenv("LLMGE_EVIDENCE_BELOW", "").strip()
+    if not below:
+        print("LLMGE_MUTATION_EVIDENCE=vlm needs LLMGE_EVIDENCE_BELOW; stock mutation", flush=True)
+        return False
+    chunk_of = {}
+    for idx, part in enumerate(parts):
+        for name in _function_sources(part):
+            if name in GENE_FUNCTIONS and idx > 0:
+                chunk_of[name] = idx
+    if set(chunk_of) != set(GENE_FUNCTIONS):
+        return False
+    parent_id = os.path.basename(input_filename)[:-3].split("_", 1)[-1]
+    child_id = os.path.basename(output_filename)[:-3].split("_", 1)[-1]
+    try:
+        evidence = mutation_evidence.build(parent_id)
+    except Exception as exc:  # noqa: BLE001 - evidence is optional, the mutation is not
+        print(f"Evidence for {parent_id} failed ({exc!r}); stock mutation", flush=True)
+        return False
+    if not evidence:
+        return False
+    score = evidence["request"]["mean_return"]
+    if score >= float(below):
+        print(f"Parent {parent_id} scores {score:.0f} >= {below}: no evidence repair (stock mutation)", flush=True)
+        return False
+
+    templates = sorted(glob.glob(os.path.join(ROOT_DIR, GENE_TEMPLATES)))
+    with open(templates[np.random.randint(len(templates))]) as f:
+        template = f.read()
+    with open(os.path.join(ROOT_DIR, GENE_RULES_PATH)) as f:
+        template += "\n" + f.read()
+    focus = MUTATION_FOCI[np.random.randint(len(MUTATION_FOCI))]
+    block = evidence["prompt_block"]
+    note = _cost_cap_note(parent_id)
+    if note:
+        first, _, rest = block.partition("\n")
+        block = f"{first}\n{note}\n{rest}"
+    code2llm = "\n\n".join(parts[chunk_of[name]].strip() for name in GENE_FUNCTIONS)
+    txt2llm = (template.replace("{}", code2llm, 1)
+               .replace("<EVIDENCE>\n", block + "\n").replace("<EVIDENCE>", block + "\n")
+               .replace("<FOCUS>", FOCUS_SENTENCE.format(focus[1]))
+               .replace("<TIMESTEPS>", f"{int(os.getenv('XQC_EVAL_TIMESTEPS', '100000')):,}")
+               .replace("<NUM_SEEDS>", os.getenv("XQC_EVAL_SEEDS", "3"))
+               .replace("<COST_CAP>", os.getenv("LLMGE_XQC_COST_CAP", "2"))
+               .replace("<ENV_ID>", globals().get("MUJOCO_ENV_ID", "<ENV_ID>"))
+               .replace("<ROBOT_TASK_NOTE>", globals().get("ROBOT_TASK_NOTE", "")))
+    box_print("EVIDENCE REPAIR PROMPT", print_bbox_len=60, new_line_end=False)
+    print(txt2llm, flush=True)
+    llm_utils.SPOOL_REQUEST_EXTRA = {"operator": "repair", "parent": parent_id, "child": child_id,
+                                     "focus": focus[0], "parent_score": score, "evidence": evidence["request"]}
+    try:
+        text = llm_utils.submit_spool(txt2llm, temperature=temperature, top_p=top_p)
+    finally:
+        llm_utils.SPOOL_REQUEST_EXTRA = {}
+    code_from_llm = clean_code_from_llm(text) if text else None
+    if not code_from_llm or code_from_llm == "ERROR":
+        print(f"Evidence repair of {parent_id}: no code block returned; stock mutation", flush=True)
+        return False
+    returned = {name: src for name, src in _function_sources(code_from_llm).items() if name in GENE_FUNCTIONS}
+    if not returned:
+        print(f"Evidence repair of {parent_id}: the answer defines none of {GENE_FUNCTIONS}; stock mutation", flush=True)
+        return False
+    child_parts, changed = list(parts), []
+    for name, source in returned.items():
+        old_chunk = parts[chunk_of[name]]
+        valid_code, invalid_reason = validate_generated_chunk(source)
+        problem = (None if valid_code else invalid_reason) or chunk_interface_problem(old_chunk, source)
+        if problem:
+            print(f"Evidence repair of {parent_id}: rejected {name} ({problem}); stock mutation", flush=True)
+            return False
+        if not _same_code(_function_sources(old_chunk)[name], source):
+            changed.append(name)
+        child_parts[chunk_of[name]] = f"\n{extract_note(old_chunk)}{source}\n"
+    if not changed:
+        print(f"Evidence repair of {parent_id}: the answer equals the parent; stock mutation", flush=True)
+        return False
+    reason = next((line.strip() for line in code_from_llm.splitlines() if line.strip().startswith("# reason:")), "")
+    print(f"EVIDENCE REPAIR of {parent_id} (score {score:.0f}, {evidence['request']['n_images']} images, "
+          f"focus {focus[0]}): changed {', '.join(changed)}. {reason}", flush=True)
+    output_file = Path(output_filename)
+    output_file.parent.mkdir(exist_ok=True, parents=True)
+    output_file.write_text('# --OPTION--'.join(child_parts))
+    box_print(f"Python code saved to {os.path.basename(output_filename)}", print_bbox_len=120, new_line_end=False)
+    print('Job Done')
+    return True
+
 
 def validate_generated_chunk(code_from_llm):
     """Reject common invalid patterns as defined by config"""
@@ -37,6 +201,8 @@ def augment_network(input_filename='network.py', output_filename='network_x.py',
     print(f'Loading {input_filename} code')
     print('Using')
     parts = split_file(input_filename)
+    if evidence_repair(parts, input_filename, output_filename, top_p, temperature):
+        return
     augment_idx = np.random.randint(1, len(parts))
     # select code to be augmented randomly 
     code2llm = parts[augment_idx]
