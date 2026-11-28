@@ -136,7 +136,16 @@ class SlurmExecutor:
     """Submit the same commands with sbatch and wait for their result files."""
 
     def __init__(self, repo_root, work_dir, script_template, python_cmd=None, poll_interval=30,
-                 timeout=6 * 3600, chunk_size=64):
+                 timeout=6 * 3600, chunk_size=64, sbatch_args=(), exclude_nodes="",
+                 max_queue_seconds=0):
+        """``timeout`` counts from when a job *starts* (its Slurm log appears),
+        not from submission, so queue time never makes a gene time out (the
+        legacy gene jobs' rule). ``max_queue_seconds`` (0 = no limit) bounds the
+        time in the queue; a job that hits it is a scheduler_timeout (infra).
+        ``sbatch_args`` go to sbatch ahead of the script and so override its
+        #SBATCH lines (the legacy path's LLMGE_GENE_TIME / GENE_SBATCH_FLAGS).
+        ``exclude_nodes`` is set again with scontrol after submission, because
+        PACE's submit plugin can replace --exclude on GPU jobs."""
         self.repo_root = repo_root
         self.work_dir = work_dir
         self.template = script_template
@@ -144,6 +153,9 @@ class SlurmExecutor:
         self.poll_interval = poll_interval
         self.timeout = timeout
         self.chunk_size = chunk_size
+        self.sbatch_args = list(sbatch_args)
+        self.exclude_nodes = exclude_nodes or ""
+        self.max_queue_seconds = max_queue_seconds or 0
         os.makedirs(work_dir, exist_ok=True)
 
     def _submit(self, command, tag):
@@ -152,45 +164,72 @@ class SlurmExecutor:
         body = self.template.replace("{output}", log).replace("{command}", command)
         with open(script, "w", encoding="utf-8") as f:
             f.write(body)
-        proc = subprocess.run(["sbatch", "--parsable", script], cwd=self.repo_root,
-                              capture_output=True, text=True)
+        exclude = [f"--exclude={self.exclude_nodes}"] if self.exclude_nodes else []
+        proc = subprocess.run(["sbatch", "--parsable", *self.sbatch_args, *exclude, script],
+                              cwd=self.repo_root, capture_output=True, text=True)
         if proc.returncode != 0:
             return None, log
-        return proc.stdout.strip().split(";")[0], log
+        job_id = proc.stdout.strip().split(";")[0]
+        if self.exclude_nodes:
+            subprocess.run(["scontrol", "update", f"JobId={job_id}", f"ExcNodeList={self.exclude_nodes}"],
+                           capture_output=True, text=True)
+        return job_id, log
 
     @staticmethod
     def _in_queue(job_id):
         proc = subprocess.run(["squeue", "-h", "-j", str(job_id), "-o", "%T"], capture_output=True, text=True)
         return bool(proc.stdout.strip())
 
+    @staticmethod
+    def _final_state(job_id):
+        """Slurm's final state of a job that left the queue (e.g. TIMEOUT), or ''."""
+        proc = subprocess.run(["sacct", "-n", "-X", "-j", str(job_id), "-o", "State"],
+                              capture_output=True, text=True)
+        return (proc.stdout.split() or [""])[0].upper()
+
     def _wait(self, jobs):
-        """jobs: list of (job_id, done_path, log). Returns {job_id: lost_kind or None}."""
-        start = time.time()
+        """jobs: list of (job_id, done_path, log). Returns {job_id: lost_kind or None}.
+
+        Each job has its own clock. Queue time is bounded only by
+        max_queue_seconds (scheduler_timeout, infra); run time, from when the
+        job's log appears, by timeout (candidate_timeout). A job Slurm killed at
+        its wall time (state TIMEOUT) is a candidate_timeout too, so a gene that
+        is simply too slow is not retried as if the infrastructure had lost it.
+        """
+        submitted = time.time()
+        started_at = {}
         pending = {j for j, _, _ in jobs if j is not None}
         outcome = {}
         while pending:
             for job_id, done_path, log in jobs:
                 if job_id not in pending:
                     continue
+                now = time.time()
+                if job_id not in started_at and os.path.exists(log):
+                    started_at[job_id] = now
                 if os.path.exists(done_path):
                     outcome[job_id] = None
                     pending.discard(job_id)
                 elif not self._in_queue(job_id):
                     time.sleep(5)    # allow the filesystem to catch up
                     if not os.path.exists(done_path):
-                        started = os.path.exists(log)
-                        outcome[job_id] = "job_lost" if started else "submission_failed"
+                        if self._final_state(job_id).startswith("TIMEOUT"):
+                            outcome[job_id] = "candidate_timeout"
+                        else:
+                            outcome[job_id] = "job_lost" if os.path.exists(log) else "submission_failed"
                         pending.discard(job_id)
-            if pending and time.time() - start > self.timeout:
-                logs = {j: log for j, _, log in jobs}
-                for job_id in pending:
-                    subprocess.run(["scancel", str(job_id)], capture_output=True)
+                elif job_id in started_at and now - started_at[job_id] > self.timeout:
                     # Started but never finished: the candidate ran too long
-                    # (counted as a candidate failure, as the legacy pipeline
-                    # did). Never started: the scheduler is to blame.
-                    outcome[job_id] = ("candidate_timeout" if os.path.exists(logs[job_id])
-                                       else "scheduler_timeout")
-                break
+                    # (a candidate failure, as in the legacy pipeline).
+                    subprocess.run(["scancel", str(job_id)], capture_output=True)
+                    outcome[job_id] = "candidate_timeout"
+                    pending.discard(job_id)
+                elif (job_id not in started_at and self.max_queue_seconds
+                      and now - submitted > self.max_queue_seconds):
+                    # Never started: the scheduler is to blame.
+                    subprocess.run(["scancel", str(job_id)], capture_output=True)
+                    outcome[job_id] = "scheduler_timeout"
+                    pending.discard(job_id)
             if pending:
                 time.sleep(self.poll_interval)
         return outcome

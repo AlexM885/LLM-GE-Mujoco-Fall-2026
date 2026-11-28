@@ -348,6 +348,16 @@ uv run python islands_wrapper.py mujoco_rl_output/uqd_ckpt/as_seed0 --num_island
 ```
 Leave `MUJOCO_UQD_PRESET` unset (or set it to `legacy_baseline`) for the unchanged pipeline.
 
+**Gene-job settings.** Engine training jobs use the `python_bash_script`
+template from `slurm-config/slurm_config.yaml`, with the same overrides as
+the legacy gene jobs: `LLMGE_GENE_TIME` (wall time), `GENE_SBATCH_FLAGS`
+(extra sbatch flags), `LLMGE_EXCLUDE_NODES` (bad GPU nodes, set again with
+`scontrol` after submission) and `LLMGE_EVAL_MAX_QUEUE_SECONDS` (queue limit,
+0 = none). The no-progress timeout (`LLMGE_EVAL_NO_PROGRESS_TIMEOUT_SECONDS`)
+counts from when each job starts, never from submission, and a job Slurm
+kills at its wall time is a `candidate_timeout`, not a retried `job_lost`.
+Keep the timeout above the wall time.
+
 **Multi-seed sweep** (writes jobs; submits nothing without `--submit`):
 ```bash
 python scripts/uqd_sweep.py --sweep-dir mujoco_rl_output/uqd_sweeps/pilot --seeds 0,1,2,3,4

@@ -2040,8 +2040,14 @@ def uqd_executors():
     if LOCAL:
         local = LocalExecutor(ROOT_DIR, jobs, python_cmd=python_cmd)
         return local, local
+    # Same gene-job settings as the legacy path (submit_run): LLMGE_GENE_TIME overrides the
+    # template's wall time, GENE_SBATCH_FLAGS adds sbatch flags, LLMGE_EXCLUDE_NODES keeps
+    # jobs off bad GPU nodes, and EVAL_MAX_QUEUE_SECONDS bounds the queue wait.
+    gene_args = (['-t', GENE_JOB_TIME] if GENE_JOB_TIME else []) + shlex.split(os.getenv('GENE_SBATCH_FLAGS', ''))
     train = SlurmExecutor(ROOT_DIR, jobs, _uqd_train_template(), python_cmd=python_cmd,
-                          timeout=EVAL_NO_PROGRESS_TIMEOUT_SECONDS, poll_interval=60)
+                          timeout=EVAL_NO_PROGRESS_TIMEOUT_SECONDS, poll_interval=60,
+                          sbatch_args=gene_args, exclude_nodes=os.getenv('LLMGE_EXCLUDE_NODES', ''),
+                          max_queue_seconds=EVAL_MAX_QUEUE_SECONDS)
     rollout = SlurmExecutor(ROOT_DIR, jobs, REEVAL_BASH_SCRIPT_TEMPLATE, python_cmd=python_cmd,
                             poll_interval=60)
     return train, rollout
