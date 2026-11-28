@@ -64,6 +64,7 @@ POST = """#!/bin/bash
 cd {repo}
 module load uv
 unset VIRTUAL_ENV
+export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4  # match -c 4; uncapped torch starts one thread per node core
 {export_step}uv run --isolated --project sota/MujocoRL/eval_env python scripts/uqd_final_eval.py --run-dir {run_dir} --slurm
 {aria_step}"""
 

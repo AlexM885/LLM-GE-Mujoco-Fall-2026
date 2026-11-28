@@ -30,6 +30,7 @@ ARIA_TEMPLATE = """#!/bin/bash
 hostname
 module load uv
 unset VIRTUAL_ENV
+export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4  # match -c 4; uncapped torch starts one thread per node core
 {command}
 """
 
