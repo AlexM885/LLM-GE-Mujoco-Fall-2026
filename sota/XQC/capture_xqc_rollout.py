@@ -129,6 +129,26 @@ def _sample_bookend(start_frames, end_ring, target_total):
 # Per-episode rollout
 # --------------------------------------------------------------------------- #
 
+def _extend_floor(env, half_size=3000.0):
+    """Render-only fix: the stock MuJoCo floor is an 80 m square, and a trained
+    cheetah leaves it after ~100 steps, so late frames show plain grey sky and
+    no motion cue. Enlarge the floor (keeping the checker tile size). Plane
+    collisions are infinite, so physics and the policies are unaffected."""
+    try:
+        import mujoco
+        m = env.unwrapped.model
+        fid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+        if fid < 0:
+            return
+        old = float(m.geom_size[fid][0])
+        m.geom_size[fid][:2] = half_size
+        mid = int(m.geom_matid[fid])
+        if mid >= 0 and old > 0:
+            m.mat_texrepeat[mid] = m.mat_texrepeat[mid] * (half_size / old)
+    except Exception as exc:  # never break a capture over cosmetics
+        print(f"[capture] could not extend floor: {exc}", flush=True)
+
+
 def rollout_single_seed(agent, env_name, seed_index, episode_index,
                         reset_seed, max_steps, render_stride, max_side,
                         start_n, end_n):
@@ -140,6 +160,7 @@ def rollout_single_seed(agent, env_name, seed_index, episode_index,
         if "params" in agent.actor.params else len(agent.seeds)
 
     env = make_env(env_name, seed=reset_seed)
+    _extend_floor(env)
     foot_ids, foot_names = get_foot_geom_ids(env)
 
     obs, reset_info = env.reset(seed=reset_seed)
