@@ -7,7 +7,12 @@
 #   scripts/shared_server.sh <jobs per chain> [offset hours, default 4]
 #
 # Runs point at it with:
-#   LLMGE_HOSTNAME_FILE=$SHARED_DIR/hostname.log LLMGE_SHARED_PORT=$PORT scripts/tiered_run.sh <tier> <repeat>
+#   LLMGE_HOSTNAME_FILE=$SHARED_DIR/hostname.log scripts/tiered_run.sh <tier> <repeat>
+# (tiered_run.sh reads the port from $SHARED_DIR/port, written here.)
+#
+# Size the chains to outlast the runs: each chain covers <jobs> x 8 h (21 = 7 days). On Nov 20
+# 9 jobs (3 days) ran out on Nov 23 while runs were still waiting on genes. If two server jobs
+# land on one node, the later one waits for the port (server.sh) instead of failing.
 #
 # Environment: SHARED_DIR (default ~/scratch/llmge-shared; must be readable by teammates,
 # see docs/TIERED_RUNS.md), LLMGE_SHARED_PORT (default 8742).
@@ -26,6 +31,7 @@ BAD_NODES="$(sed -n 's/^BAD_NODES="\([^"]*\)".*/\1/p' scripts/tiered_run.sh)"  #
 umask 022                                   # hostname.log readable by teammates
 mkdir -p "$SHARED_DIR" run_job_outputs/server
 chmod 755 "$SHARED_DIR"
+echo "$LLMGE_PORT" > "$SHARED_DIR/port"       # tiered_run.sh reads it, so runs can't use a wrong port
 
 submit() {  # submit <chain> <extra sbatch args...>; prints the job id
     local id
