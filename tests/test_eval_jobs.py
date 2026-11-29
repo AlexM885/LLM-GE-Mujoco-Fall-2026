@@ -3,6 +3,7 @@
 Standard library only:  python -m pytest --noconftest tests/test_eval_jobs.py
 """
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -244,3 +245,58 @@ def test_tiered_run_repeats_differ_only_in_seed_and_name():
     assert r1["SEED"] == r1["LLMGE_TRAIN_SEED"]
     differ = {k for k in r1 if r1.get(k) != r2.get(k)} - {"date", "LLMGE_PORT", "LLMGE_HOSTNAME_FILE"}
     assert differ <= {"LLMGE_TRAIN_SEED", "SEED", "run", "repeat"}, differ
+
+
+def _tiered(args, tmp_path, **env_extra):
+    """Run tiered_run.sh with fake sbatch/squeue on PATH (records submissions, never queues real jobs)."""
+    repo = Path(__file__).resolve().parents[1]
+    fake = tmp_path / "bin"
+    fake.mkdir(exist_ok=True)
+    (fake / "sbatch").write_text(f'#!/bin/bash\necho "$@" >> {tmp_path}/sbatch.log\necho $((RANDOM + 100000))\n')
+    (fake / "squeue").write_text("#!/bin/bash\nexit 0\n")
+    for f in ("sbatch", "squeue"):
+        (fake / f).chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("LLMGE_", "XQC_", "MUJOCO_"))}
+    env["PATH"] = f"{fake}:{env['PATH']}"
+    env.update(env_extra)
+    return subprocess.run(["bash", str(repo / "scripts" / "tiered_run.sh"), *args],
+                          capture_output=True, text=True, cwd=repo, env=env)
+
+
+def test_tiered_run_shared_server_port_comes_from_port_file(tmp_path):
+    (tmp_path / "port").write_text("8742\n")
+    out = _tiered(["control", "1", "--dry-run"], tmp_path, LLMGE_HOSTNAME_FILE=str(tmp_path / "hostname.log"))
+    assert out.returncode == 0, out.stderr
+    assert "\nLLMGE_PORT=8742\n" in out.stdout and "servers=0" in out.stdout
+    # no port file and no LLMGE_SHARED_PORT: the run would never reach the server, so say so
+    (tmp_path / "port").unlink()
+    out = _tiered(["control", "1", "--dry-run"], tmp_path, LLMGE_HOSTNAME_FILE=str(tmp_path / "hostname.log"))
+    assert "no " in out.stderr and "port" in out.stderr
+
+
+def test_tiered_run_resume(tmp_path):
+    repo = Path(__file__).resolve().parents[1]
+    run = repo / "cap_control_r97"
+    (tmp_path / "port").write_text("8742\n")
+    shared = {"LLMGE_HOSTNAME_FILE": str(tmp_path / "hostname.log")}
+    spec = _tiered(["control", "97", "--dry-run"], tmp_path, **shared).stdout
+    try:
+        run.mkdir()
+        (run / "chain_jobs.txt").write_text("controllers: 1 2\n")
+        # relaunching without --resume is refused, and says how to resume
+        out = _tiered(["control", "97"], tmp_path, **shared)
+        assert out.returncode == 1 and "--resume" in out.stderr
+        # other fixed settings than at launch: refused, nothing submitted
+        (run / "run_spec.txt").write_text(spec.replace("XQC_EVAL_TIMESTEPS=300000", "XQC_EVAL_TIMESTEPS=500000"))
+        out = _tiered(["control", "97", "--resume"], tmp_path, **shared)
+        assert out.returncode == 1 and "Not resuming" in out.stderr
+        assert not (tmp_path / "sbatch.log").exists()
+        # same settings (the server may have moved): only a controller chain is queued
+        (run / "run_spec.txt").write_text(spec.replace(str(tmp_path), "/old/shared/dir"))
+        out = _tiered(["control", "97", "--resume"], tmp_path, **shared)
+        assert out.returncode == 0, out.stderr
+        calls = (tmp_path / "sbatch.log").read_text().splitlines()
+        assert calls and all("run.sh" in c for c in calls), calls      # no server jobs
+        assert "# resumed" in (run / "run_spec.txt").read_text()
+    finally:
+        shutil.rmtree(run, ignore_errors=True)

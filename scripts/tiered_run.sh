@@ -2,12 +2,15 @@
 # Launch one tiered-run experiment with the team's fixed settings. Everyone uses
 # this script, so every run differs only in its tier and repeat number.
 #
-#   scripts/tiered_run.sh <tier> <repeat> [--dry-run]
+#   scripts/tiered_run.sh <tier> <repeat> [--dry-run | --resume]
 #
 #   tier    control | vlm | emitters | sliding
-#   repeat  1, 2, 3, ...  (sets the run name <tier>_r<repeat> and the training seed)
+#   repeat  1, 2, 3, ...  (sets the run name cap_<tier>_r<repeat> and the training seed)
 #
 # --dry-run prints the settings and the jobs it would submit, and submits nothing.
+# --resume  continues a launched run whose jobs have stopped (e.g. its LLM server went down):
+#           it queues a new controller chain that picks up from the run's newest checkpoint.
+#           Refused if the fixed settings differ from the run's run_spec.txt.
 # How to run, checklist and what to report: docs/TIERED_RUNS.md.
 #
 # Optional (environment):
@@ -18,10 +21,10 @@
 set -euo pipefail
 cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 
-TIER="${1:-}"; REPEAT="${2:-}"; DRY=0
-[ "${3:-}" = "--dry-run" ] && DRY=1
+TIER="${1:-}"; REPEAT="${2:-}"; DRY=0; RESUME=0
+case "${3:-}" in --dry-run) DRY=1 ;; --resume) RESUME=1 ;; "") ;; *) sed -n '2,20p' "$0"; exit 1 ;; esac
 if [[ ! "$TIER" =~ ^(control|vlm|emitters|sliding)$ ]] || [[ ! "$REPEAT" =~ ^[1-9][0-9]*$ ]]; then
-    sed -n '2,17p' "$0"; exit 1
+    sed -n '2,20p' "$0"; exit 1
 fi
 
 # ---------------------------------------------------------------------------
@@ -86,7 +89,13 @@ export LLMGE_PORT=$(( 8100 + $(printf '%s' "$RUN" | cksum | cut -d' ' -f1) % 800
 if [ -n "${LLMGE_HOSTNAME_FILE:-}" ]; then
     SERVERS=0                                  # shared server: start none, wait for it
     [ -r "$LLMGE_HOSTNAME_FILE" ] || echo "WARNING: $LLMGE_HOSTNAME_FILE not readable yet; controllers will wait for it" >&2
-    [ -n "${LLMGE_SHARED_PORT:-}" ] && export LLMGE_PORT="$LLMGE_SHARED_PORT"
+    # The server's port: LLMGE_SHARED_PORT, else the port file scripts/shared_server.sh writes next to
+    # the hostname file. Without either the run would use its own port and never reach the server.
+    PORT_FILE="$(dirname "$LLMGE_HOSTNAME_FILE")/port"
+    if [ -n "${LLMGE_SHARED_PORT:-}" ]; then export LLMGE_PORT="$LLMGE_SHARED_PORT"
+    elif [ -r "$PORT_FILE" ]; then export LLMGE_PORT="$(tr -dc 0-9 < "$PORT_FILE")"
+    else echo "Shared server: no $PORT_FILE and no LLMGE_SHARED_PORT; ask the server host for the port" >&2; [ "$DRY" = 1 ] || exit 1
+    fi
 else
     SERVERS="${SERVER_JOBS:-21}"
     export LLMGE_HOSTNAME_FILE="$PWD/$RUN/hostname.log"  # this run's own server
@@ -101,8 +110,19 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     echo "Uncommitted changes in the repo: every run must use a committed version. Commit or stash first." >&2
     git status --short --untracked-files=no >&2; [ "$DRY" = 1 ] || exit 1
 fi
-if [ -e "$RUN/chain_jobs.txt" ] && [ "$DRY" = 0 ]; then
-    echo "$RUN already launched (see $RUN/chain_jobs.txt). Pick another repeat number." >&2; exit 1
+if [ -e "$RUN/chain_jobs.txt" ] && [ "$DRY" = 0 ] && [ "$RESUME" = 0 ]; then
+    echo "$RUN already launched (see $RUN/chain_jobs.txt). To continue it after its jobs stopped: $0 $TIER $REPEAT --resume" >&2; exit 1
+fi
+# Settings that must match to resume (where the server is may change).
+fixed_settings() { grep -E '^(LLMGE_|XQC_|MUJOCO_|USE_LLM_EMITTERS|GENE_SBATCH_FLAGS|SEED=|EXTRA_ARGS=|GPU_JOBS=)' | grep -vE '^(LLMGE_HOSTNAME_FILE|LLMGE_PORT)=' | sort; }
+if [ "$RESUME" = 1 ]; then
+    [ -r "$RUN/run_spec.txt" ] || { echo "$RUN has no run_spec.txt: nothing to resume" >&2; exit 1; }
+    if ! diff <(fixed_settings < "$RUN/run_spec.txt" | sort -u) <(env | fixed_settings) >&2; then
+        echo "$RUN was launched with other fixed settings (diff above: < launched, > now). Not resuming." >&2; exit 1
+    fi
+    if squeue -h -u "$USER" -n llm_opt -o '%i' | grep -qxFf <(grep -oE '[0-9]+' "$RUN/chain_jobs.txt" 2>/dev/null) 2>/dev/null; then
+        echo "$RUN still has queued or running controller jobs (squeue -u $USER). Cancel them or let them finish first." >&2; exit 1
+    fi
 fi
 
 SPEC=$(cat <<EOF
@@ -116,7 +136,8 @@ if [ "$DRY" = 1 ]; then
     echo; echo "dry run: would run  scripts/llmge_chain.sh $RUN $SERVERS $CONTROLLERS $CTIME"; exit 0
 fi
 mkdir -p "$RUN"
-echo "$SPEC" > "$RUN/run_spec.txt"
+if [ "$RESUME" = 1 ]; then { echo "# resumed $(date -Is)"; echo "$SPEC"; } >> "$RUN/run_spec.txt"
+else echo "$SPEC" > "$RUN/run_spec.txt"; fi
 scripts/llmge_chain.sh "$RUN" "$SERVERS" "$CONTROLLERS" "$CTIME"
 echo
 echo "Launched $RUN. Settings: $RUN/run_spec.txt. Per-generation stats will appear in"

@@ -43,6 +43,17 @@ else
 fi
 
 export LLMGE_PORT="${LLMGE_PORT:-8169}"
+# Another of our server jobs can already hold this port on this node: scripts/shared_server.sh
+# runs two overlapping chains on one port, and Slurm can put both on the same node. On Nov 21
+# the second one failed to bind ("address already in use"), and afterany started the rest of its
+# chain on the same node within minutes, so all 6 failed. Wait for the port instead: the other
+# server keeps serving, and this one starts as soon as it ends.
+port_busy() { (exec 3<>"/dev/tcp/${SERVER_HOSTNAME}/${LLMGE_PORT}") 2>/dev/null; }
+if port_busy; then
+    echo "Port ${LLMGE_PORT} is already in use on ${SERVER_HOSTNAME} (another server job); waiting for it to free up"
+    while port_busy; do sleep 60; done
+    echo "Port ${LLMGE_PORT} is free"
+fi
 echo "Starting LLM server on port ${LLMGE_PORT}"
 uv run python -m uvicorn server:app --host "$SERVER_HOSTNAME" --port "$LLMGE_PORT" --workers 1 &
 SERVER_PID=$!
