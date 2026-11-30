@@ -12,8 +12,8 @@ Guide parent (behaviour <GUIDE_BEHAVIOUR>, mean return <GUIDE_RETURN>):
 {}
 ```
 
-The behaviour-space delta is guide - source = <DELTA>, toward the target behaviour <TARGET>, a region of the archive that no gene reaches yet.
-Your task is to crossover the parents: produce an offspring chunk that keeps moving in this direction, extrapolating beyond the guide toward the target behaviour, while keeping the mean return high.
+The target behaviour is <TARGET>, an empty cell of the archive that no gene reaches yet. The behaviour-space delta is guide - source = <DELTA>; the guide lies in the direction of the target.
+Your task is to crossover the parents: start from the source and use the guide to move its behaviour to the target, taking from the guide the changes that shift the behaviour that way, while keeping the mean return high.
 
 1. Retain original class names.
 2. Format the code in Markdown.
