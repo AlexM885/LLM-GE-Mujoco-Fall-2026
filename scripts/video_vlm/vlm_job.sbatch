@@ -17,6 +17,8 @@ set -euo pipefail
 : "${SCRIPT:?}"; : "${SCRIPT_ARGS:?}"; : "${HF_HOME:?set HF_HOME to your scratch cache}"
 mkdir -p run_job_outputs/video_vlm
 module load cuda; module load uv
+# FFmpeg libraries for torchcodec (video decoding); gcc must be loaded first on PACE ICE
+module load gcc/12.3.0 ffmpeg/7.1-jm6ru4w || echo "WARNING: could not load ffmpeg module"
 export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}"
 nvidia-smi -L || true

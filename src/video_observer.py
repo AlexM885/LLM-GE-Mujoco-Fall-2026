@@ -301,6 +301,13 @@ class VideoObserver:
             else:
                 from transformers import AutoModelForImageTextToText as AutoCls
             trust = self.chat_cfg["trust_remote_code"]
+            # Molmo2's bundled remote code breaks on transformers 5 (processor kwargs), and
+            # transformers 5 ships its own Molmo2, so default to the native one.
+            # VLM_TRUST_REMOTE_CODE=1 forces the bundled code (use with transformers 4.x).
+            if os.environ.get("VLM_TRUST_REMOTE_CODE") is not None:
+                trust = os.environ["VLM_TRUST_REMOTE_CODE"] == "1"
+            elif self.family == FAMILY_CHAT_VIDEO and "molmo2" in self.model_id.lower():
+                trust = False
             self.processor = AutoProcessor.from_pretrained(
                 self.model_id, revision=self.revision, trust_remote_code=trust)
             self.model = AutoCls.from_pretrained(
@@ -346,7 +353,16 @@ class VideoObserver:
 
     def _decode(self, inputs, out) -> str:
         prompt_len = inputs["input_ids"].shape[1]
-        return self.processor.decode(out[0][prompt_len:], skip_special_tokens=True)
+        new_ids = out[0][prompt_len:]
+        text = self.processor.decode(new_ids, skip_special_tokens=True)
+        if not text.strip() or os.environ.get("VLM_DEBUG") == "1":
+            raw = self.processor.decode(new_ids, skip_special_tokens=False)
+            print(f"[VideoObserver][debug] prompt_len={prompt_len} new_tokens={len(new_ids)} "
+                  f"first_ids={[int(i) for i in new_ids[:8]]} raw={raw[:200]!r}", flush=True)
+            if os.environ.get("VLM_DEBUG") == "1":
+                tail = self.processor.decode(inputs["input_ids"][0][-60:], skip_special_tokens=False)
+                print(f"[VideoObserver][debug] prompt tail={tail!r}", flush=True)
+        return text
 
     def _generate_chat(self, system_prompt: str, user_text: str,
                        frames: Sequence[str]) -> str:
