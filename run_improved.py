@@ -57,6 +57,7 @@ SPARSE_EMITTER_MIN_WEIGHT = globals().get("SPARSE_EMITTER_MIN_WEIGHT", 0.01)
 EMITTERS = ("uniform", "sparse", "directional")
 MAP_ELITES_DESCRIPTOR_NOTES = globals().get("MAP_ELITES_DESCRIPTOR_NOTES", {})
 DIRECTIONAL_PROMPT_TEMPLATE = globals().get("DIRECTIONAL_PROMPT_TEMPLATE", "templates/CrossOver/directional.txt")
+DIRECTIONAL_TARGET_MAX_GAP = globals().get("DIRECTIONAL_TARGET_MAX_GAP", 3.0)
 EMITTER_ALLOCATOR_WINDOW = globals().get("EMITTER_ALLOCATOR_WINDOW", 10)
 EMITTER_ALLOCATOR_TEMPERATURE = globals().get("EMITTER_ALLOCATOR_TEMPERATURE", 0.5)
 EMITTER_ALLOCATOR_TIMEOUT = globals().get("EMITTER_ALLOCATOR_TIMEOUT", 900)
@@ -1474,12 +1475,20 @@ def bin_centroid(bin_idx):
                      for i, (_, lo, hi) in zip(bin_idx, MAP_ELITES_DESCRIPTORS)], dtype=float)
 
 def directional_targets(k):
-    """The k empty cells furthest (in cells) from any occupied cell.
+    """The empty target cells of this generation's k directional offspring.
 
-    This is the distance transform of Koh & Wong et al. Sec. 3.2.3, ranked so
-    that several directional offspring in one generation aim at different
-    gaps. Ties are broken at random. Returns fewer than k if the grid has
-    fewer empty cells.
+    Frontier targets (DIRECTIONAL_TARGET_MAX_GAP > 0): k distinct empty cells at
+    most that many cells from an occupied one, drawn at random weighted by
+    1 + occupied neighbours, so holes and edges next to several elites come
+    first. In cap_emitters_r1 new cells landed a median 1.2 cells (p90 4.1) from
+    the archive, while the furthest empty cells, the grid corners, were ~29 cells
+    from the sources and never reached.
+
+    DIRECTIONAL_TARGET_MAX_GAP = 0, or no empty cell that close: the k empty
+    cells furthest from any occupied cell, the distance transform of Koh & Wong
+    et al. Sec. 3.2.3 (ties broken at random).
+
+    Returns fewer than k if there are fewer candidate cells.
     """
     occupied = np.array(list(MAP_ELITES_ARCHIVE.keys()))
     empty = np.array([cell for cell in itertools.product(range(MAP_BINS), repeat=len(MAP_ELITES_DESCRIPTORS))
@@ -1487,6 +1496,11 @@ def directional_targets(k):
     if len(empty) == 0:
         return []
     gaps = np.sqrt(((empty[:, None, :] - occupied[None, :, :]) ** 2).sum(axis=-1)).min(axis=1)
+    frontier = np.flatnonzero(gaps <= DIRECTIONAL_TARGET_MAX_GAP) if DIRECTIONAL_TARGET_MAX_GAP > 0 else []
+    if len(frontier):
+        weights = np.array([1.0 + count_occupied_neighbors(tuple(int(v) for v in empty[i])) for i in frontier])
+        picks = np.random.choice(frontier, size=min(k, len(frontier)), replace=False, p=weights / weights.sum())
+        return [tuple(int(v) for v in empty[i]) for i in picks]
     order = np.lexsort((np.random.random(len(empty)), -gaps))
     return [tuple(int(v) for v in empty[i]) for i in order[:k]]
 

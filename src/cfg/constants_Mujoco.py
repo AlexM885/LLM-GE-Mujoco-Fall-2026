@@ -404,13 +404,18 @@ CURIOSITY_DECAY = 0.95
 #: Rejections can push w_c below zero; it is clipped to this so that no cell
 #: is ever excluded from selection outright.
 SPARSE_EMITTER_MIN_WEIGHT = 0.01
-#: The directional emitter (Sec. 3.2.3) aims each offspring at an empty target cell far
-#: from every occupied one. The source parent is drawn with the sparse weights
-#: above; the guide is the elite furthest along the source-to-target direction
-#: (Eq. 6). One LLM crossover of the two, told the descriptor gap and the
-#: target, produces the child. Within a generation the i-th directional
-#: offspring aims at the i-th furthest empty cell, so they do not all chase
-#: the same one.
+#: The directional emitter (Sec. 3.2.3) aims each offspring at an empty target cell.
+#: The source parent is drawn with the sparse weights above; the guide is the
+#: elite furthest along the source-to-target direction (Eq. 6). One LLM
+#: crossover of the two, told the descriptor gap and the target, produces the
+#: child. Within a generation each directional offspring aims at a different
+#: empty cell.
+#:
+#: Frontier targets: the target cells are empty cells at most
+#: DIRECTIONAL_TARGET_MAX_GAP cells (Euclidean, in cells) from an occupied one,
+#: weighted by 1 + occupied neighbours. 0 = the paper's targets, the empty
+#: cells furthest from every occupied one (on this grid, its corners).
+DIRECTIONAL_TARGET_MAX_GAP = float(os.getenv("LLMGE_DIRECTIONAL_MAX_GAP", "3"))
 #:
 #: What each descriptor means, quoted to the LLM in the directional prompt.
 MAP_ELITES_DESCRIPTOR_NOTES = {
