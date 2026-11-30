@@ -46,13 +46,16 @@ LLM_SPOOL = os.getenv("LLMGE_LLM_SPOOL", "").strip()
 #: How long one request waits for its answer. Long on purpose: a relay outage should pause
 #: the run, not empty a generation (LLM jobs have an 8 h wall time).
 LLM_SPOOL_TIMEOUT_SECONDS = int(os.getenv("LLMGE_LLM_SPOOL_TIMEOUT_SECONDS", str(6 * 3600)))
+#: Spool for the evidence repair alone (tier "repair": every other LLM call goes to the run's
+#: LLM server as usual). Defaults to LLM_SPOOL.
+REPAIR_SPOOL = os.getenv("LLMGE_REPAIR_SPOOL", "").strip() or LLM_SPOOL
 #: Extra fields the next spool request carries (llm_mutation.py puts the parent's evidence
 #: here); reset by the caller.
 SPOOL_REQUEST_EXTRA = {}
 
 
 def submit_spool(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15, server_url=None, return_gen=False,
-                 timeout=None):
+                 timeout=None, spool=None):
     """One LLM call through the request spool.
 
     Writes LLM_SPOOL/requests/<id>.json ({"id", "prompt", sampling settings, plus
@@ -63,7 +66,8 @@ def submit_spool(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15, server
     import json
     import uuid
     timeout = LLM_SPOOL_TIMEOUT_SECONDS if timeout is None else timeout
-    req_dir, resp_dir = os.path.join(LLM_SPOOL, "requests"), os.path.join(LLM_SPOOL, "responses")
+    spool = spool or LLM_SPOOL
+    req_dir, resp_dir = os.path.join(spool, "requests"), os.path.join(spool, "responses")
     os.makedirs(req_dir, exist_ok=True)
     os.makedirs(resp_dir, exist_ok=True)
     rid = f"{time.strftime('%Y%m%dT%H%M%S')}_{uuid.uuid4().hex[:10]}"

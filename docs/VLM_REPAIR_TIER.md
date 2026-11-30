@@ -65,3 +65,14 @@ Run names are `cap_claude_r<repeat>` and `cap_vlmrepair_r<repeat>`; the same rep
 both runs the same training seeds. Read them like every tier: `generation_stats.csv`, and for the
 repairs the lines `EVIDENCE REPAIR of <parent>` in the mutation job logs
 (`run_job_outputs/evolution/`) and the relay's saved requests (`"operator": "repair"`).
+
+## Tier `repair`: the repair on top of the team's own pipeline (added Nov 30)
+
+In `cap_vlmrepair_r1` the repair never fired: with Claude writing every gene and the cost cap on,
+1 of 163 trained genes scored below 3,000, and it was never drawn as a parent. Genes written by the
+team's LLM (Llama 3.3 70B) fail far more often: 28 of the 195 saved Walker2d genes of the earlier
+LLM-GE runs (14%) score below 3,000 at 300k steps. So the tier `repair` is `control` unchanged (the
+team's LLM server writes every gene) plus one thing: a mutation whose parent trained and scores below
+3,000 is sent instead to Claude with the parent's curves and frames, through the request spool
+(`LLMGE_REPAIR_SPOOL`). Compare it with `control` at the same repeat number (same training seeds).
+Its gene jobs also film each gene (a minute or two more per job); that changes speed, not results.

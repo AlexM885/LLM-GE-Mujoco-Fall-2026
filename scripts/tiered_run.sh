@@ -4,8 +4,9 @@
 #
 #   scripts/tiered_run.sh <tier> <repeat> [--dry-run | --resume]
 #
-#   tier    control | vlm | emitters | sliding | claude | vlmrepair
-#           (claude, vlmrepair: docs/VLM_REPAIR_TIER.md)
+#   tier    control | vlm | emitters | sliding | claude | vlmrepair | repair
+#           (repair = control + Claude repairing failing parents with their curves and
+#           frames; compare it with control. claude, vlmrepair: docs/VLM_REPAIR_TIER.md)
 #   repeat  1, 2, 3, ...  (sets the run name cap_<tier>_r<repeat> and the training seed)
 #
 # --dry-run prints the settings and the jobs it would submit, and submits nothing.
@@ -24,8 +25,8 @@ cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 
 TIER="${1:-}"; REPEAT="${2:-}"; DRY=0; RESUME=0
 case "${3:-}" in --dry-run) DRY=1 ;; --resume) RESUME=1 ;; "") ;; *) sed -n '2,20p' "$0"; exit 1 ;; esac
-if [[ ! "$TIER" =~ ^(control|vlm|emitters|sliding|claude|vlmrepair)$ ]] || [[ ! "$REPEAT" =~ ^[1-9][0-9]*$ ]]; then
-    sed -n '2,21p' "$0"; exit 1
+if [[ ! "$TIER" =~ ^(control|vlm|emitters|sliding|claude|vlmrepair|repair)$ ]] || [[ ! "$REPEAT" =~ ^[1-9][0-9]*$ ]]; then
+    sed -n '2,22p' "$0"; exit 1
 fi
 
 # ---------------------------------------------------------------------------
@@ -83,6 +84,11 @@ case "$TIER" in
             # budget (Walker2d-v5, 300k steps: 5,001 over 40 seeds, src/mutation_evidence.py).
             export LLMGE_EVIDENCE_BELOW=3000
         fi ;;
+    repair)
+        # The team's LLM server writes every gene, as in control. Only a mutation of a trained
+        # parent scoring below 3,000 goes to Claude, with the parent's curves and frames.
+        export LLMGE_REPAIR_SPOOL="${LLMGE_REPAIR_SPOOL:-$(readlink -f ~/scratch)/multiaux/spool}"
+        export LLMGE_GENE_CAPTURE=1 LLMGE_MUTATION_EVIDENCE=vlm LLMGE_EVIDENCE_BELOW=3000 ;;
 esac
 
 # Repeat: own run name and training seeds (repeat 1: seeds 0-2, repeat 2: 1000-1002, ...).

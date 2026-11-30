@@ -96,7 +96,7 @@ def evidence_repair(parts, input_filename, output_filename, top_p, temperature):
     child, a failed gene), it scores at or above LLMGE_EVIDENCE_BELOW, or the
     model's answer is missing, invalid or changes nothing.
     """
-    if os.getenv("LLMGE_MUTATION_EVIDENCE", "none").strip().lower() != "vlm" or not llm_utils.LLM_SPOOL:
+    if os.getenv("LLMGE_MUTATION_EVIDENCE", "none").strip().lower() != "vlm" or not llm_utils.REPAIR_SPOOL:
         return False
     below = os.getenv("LLMGE_EVIDENCE_BELOW", "").strip()
     if not below:
@@ -148,7 +148,7 @@ def evidence_repair(parts, input_filename, output_filename, top_p, temperature):
     llm_utils.SPOOL_REQUEST_EXTRA = {"operator": "repair", "parent": parent_id, "child": child_id,
                                      "focus": focus[0], "parent_score": score, "evidence": evidence["request"]}
     try:
-        text = llm_utils.submit_spool(txt2llm, temperature=temperature, top_p=top_p)
+        text = llm_utils.submit_spool(txt2llm, temperature=temperature, top_p=top_p, spool=llm_utils.REPAIR_SPOOL)
     finally:
         llm_utils.SPOOL_REQUEST_EXTRA = {}
     code_from_llm = clean_code_from_llm(text) if text else None
