@@ -11,6 +11,7 @@ import re
 from stable_baselines3 import TD3
 from stable_baselines3.common.noise import NormalActionNoise
 from stable_baselines3.common.utils import set_random_seed
+from stable_baselines3.common.callbacks import BaseCallback
 from eval import (evaluate_model, evaluation_protocol, make_env, validate_reward_spec,
                   DEFAULT_ENV_ID)
 
@@ -21,6 +22,22 @@ from eval import (evaluate_model, evaluation_protocol, make_env, validate_reward
 CANDIDATE_FAILURE_KINDS = ("gene_build_error", "nonfinite_training", "unclassified_runtime_error")
 INFRA_FAILURE_KINDS = ("fitness_spec_mismatch", "resource_error")
 
+
+
+class _ProgressPrinter(BaseCallback):
+    """Print a timestamped progress line every ``every`` environment steps."""
+
+    def __init__(self, every, total):
+        super().__init__()
+        self.every, self.total = every, total
+        self.t0 = time.time()
+
+    def _on_step(self):
+        if self.num_timesteps % self.every == 0:
+            elapsed = time.time() - self.t0
+            print(f"[progress] {time.strftime('%Y-%m-%d %H:%M:%S')} step {self.num_timesteps}/{self.total} "
+                  f"elapsed {elapsed:.0f}s {self.num_timesteps / max(elapsed, 1e-9):.1f} steps/s", flush=True)
+        return True
 
 def classify_exception(exc):
     """Best-effort split of training/evaluation exceptions by cause."""
@@ -168,8 +185,16 @@ def main(
     # target networks, which would inflate the count several-fold.
     param_count = sum(p.numel() for p in model.actor.parameters())
 
+    # Opt-in timing printout (LLMGE_TRAIN_PROGRESS_EVERY=<steps>): wall-clock time, steps
+    # done and steps/s every N steps, so a slow job can be told apart from a stuck one.
+    progress_every = int(os.getenv("LLMGE_TRAIN_PROGRESS_EVERY", "0") or 0)
+    callback = _ProgressPrinter(progress_every, timesteps) if progress_every > 0 else None
+    if callback is not None:
+        print(f"[progress] {time.strftime('%Y-%m-%d %H:%M:%S')} start: device={model.device} "
+              f"timesteps={timesteps} setup_sec={time.time() - start_time:.1f}", flush=True)
+
     try:
-        model.learn(total_timesteps=timesteps)
+        model.learn(total_timesteps=timesteps, callback=callback)
         train_wall_sec = time.time() - start_time
         os.makedirs(model_dir, exist_ok=True)
         model_path = os.path.join(model_dir, f"{gene_id}_seed{seed}.zip")
