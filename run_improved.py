@@ -965,13 +965,12 @@ def delayed_mate_check(offspring):
                     print(f'\t‣ Error Loading Model Files for {new_gene_id}!!', flush=True)
 
                 failed_process = not (successful_sub_flag and job_done)
-                if failed_process:
-                    new_gene_id = LINKED_GENES[k]
-                    old_gene_id = k
-                else:
-                    new_gene_id = k
-                    old_gene_id = LINKED_GENES[k]
-                individual = update_individual(individual, new_gene_id, old_gene_id=old_gene_id, 
+                # k is the child either way; on failure update_individual reverts to the parent
+                # (these two used to be swapped on failure, so a failed child kept its id, which
+                # has no model file, and its mutation and training then failed too).
+                new_gene_id = k
+                old_gene_id = LINKED_GENES[k]
+                individual = update_individual(individual, new_gene_id, old_gene_id=old_gene_id,
                                                process_success=not failed_process, process_type='Mating')
 
     return offspring

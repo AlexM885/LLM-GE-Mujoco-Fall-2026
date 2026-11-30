@@ -120,6 +120,22 @@ expect(tuple(copy.fitness.values) == parent_fit, "parent copy kept the parent's 
 expect(rim.count_successful_evals(rim.GLOBAL_DATA, rim.GLOBAL_DATA_HIST) == before,
        f"successful-gene count unchanged ({before})")
 
+# 4b) delayed_mate_check: a failed crossover reverts the child to its parent's id (it used to keep
+#     the failed child's id, which has no model file) and leaves the parent's record alone; a
+#     successful one keeps the child.
+rim.DELAYED_CHECK = True
+real_check = rim.check4job_completion
+rim.check4job_completion = lambda job_id, **kw: job_id == "llm_ok"
+for child, job in [("xfail", "llm_failed"), ("xok", "llm_ok")]:
+    rim.GLOBAL_DATA[child] = {"sub_flag": True, "job_id": job, "status": "DELAYED_CHECK", "start_time": time.time()}
+rim.LINKED_GENES.update({"xfail": "eeeee", "xok": "bbb"})
+parent_record = dict(rim.GLOBAL_DATA["eeeee"])
+mated = rim.delayed_mate_check([rim.creator.Individual(["xfail"]), rim.creator.Individual(["xok"])])
+rim.check4job_completion = real_check
+expect([ind[0] for ind in mated] == ["eeeee", "xok"], f"failed crossover reverted to its parent, success kept (got {[i[0] for i in mated]})")
+expect("xfail" not in rim.GLOBAL_DATA and rim.GLOBAL_DATA.get("eeeee") == parent_record,
+       "failed child dropped from GLOBAL_DATA, parent's record untouched")
+
 # 5) gen-0 checkpoint resumes at generation 1
 ck, gp = os.path.join(work, "ck"), os.path.join(work, "global")
 rim.population, rim.hof = make_population(["ffffff"]), rim.tools.ParetoFront()
