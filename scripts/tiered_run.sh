@@ -4,7 +4,10 @@
 #
 #   scripts/tiered_run.sh <tier> <repeat> [--dry-run]
 #
-#   tier    control | vlm | emitters | sliding | claude | vlmrepair
+#   tier    control | vlm | emitters | sliding | claude | vlmrepair | repair
+#           (repair: control + the evidence repair of failing parents by Claude through the
+#           request spool; every other LLM call goes to the run's LLM server as in control.
+#           Compare repair with control.)
 #           (claude and vlmrepair: docs/VLM_REPAIR_TIER.md. Both use Claude through the
 #           request spool as the LLM instead of an LLM server; vlmrepair adds the
 #           evidence repair of failing parents. Compare vlmrepair with claude, not control.)
@@ -23,8 +26,8 @@ cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 
 TIER="${1:-}"; REPEAT="${2:-}"; DRY=0
 [ "${3:-}" = "--dry-run" ] && DRY=1
-if [[ ! "$TIER" =~ ^(control|vlm|emitters|sliding|claude|vlmrepair)$ ]] || [[ ! "$REPEAT" =~ ^[1-9][0-9]*$ ]]; then
-    sed -n '2,21p' "$0"; exit 1
+if [[ ! "$TIER" =~ ^(control|vlm|emitters|sliding|claude|vlmrepair|repair)$ ]] || [[ ! "$REPEAT" =~ ^[1-9][0-9]*$ ]]; then
+    sed -n '2,25p' "$0"; exit 1
 fi
 
 # ---------------------------------------------------------------------------
@@ -82,6 +85,11 @@ case "$TIER" in
             # budget (Walker2d-v5, 300k steps: 5,001 over 40 seeds, src/mutation_evidence.py).
             export LLMGE_EVIDENCE_BELOW=3000
         fi ;;
+    repair)
+        # The team's LLM server writes every gene, as in control. Only a mutation of a trained
+        # parent scoring below 3,000 goes to Claude, with the parent's curves and frames.
+        export LLMGE_REPAIR_SPOOL="${LLMGE_REPAIR_SPOOL:-$(readlink -f ~/scratch)/multiaux/spool}"
+        export LLMGE_GENE_CAPTURE=1 LLMGE_MUTATION_EVIDENCE=vlm LLMGE_EVIDENCE_BELOW=3000 ;;
 esac
 
 # Repeat: own run name and training seeds (repeat 1: seeds 0-2, repeat 2: 1000-1002, ...).
