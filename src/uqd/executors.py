@@ -19,6 +19,7 @@ import time
 import uuid
 
 from .stats import INFRA_FAILURE, OK, outcome_class
+from ..slurm_submit import sbatch as slurm_sbatch
 
 EVAL_PROJECT = "sota/MujocoRL/eval_env"
 REEVAL_SCRIPT = "sota/MujocoRL/reeval.py"
@@ -165,8 +166,9 @@ class SlurmExecutor:
         with open(script, "w", encoding="utf-8") as f:
             f.write(body)
         exclude = [f"--exclude={self.exclude_nodes}"] if self.exclude_nodes else []
-        proc = subprocess.run(["sbatch", "--parsable", *self.sbatch_args, *exclude, script],
-                              cwd=self.repo_root, capture_output=True, text=True)
+        # Waits out the per-user submit limit instead of losing the job (src/slurm_submit.py).
+        proc = slurm_sbatch(["sbatch", "--parsable", *self.sbatch_args, *exclude, script],
+                            cwd=self.repo_root, run=subprocess.run, sleep=time.sleep, clock=time.time)
         if proc.returncode != 0:
             return None, log
         job_id = proc.stdout.strip().split(";")[0]

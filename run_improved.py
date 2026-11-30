@@ -22,6 +22,7 @@ from src.utils.print_utils import print_population, print_scores, box_print, pri
 from src.llm_utils import split_file, retrieve_base_code
 from src.step_milestones import append_milestone, due_milestones, milestone_label
 from src.generation_stats import generation_row, timing_columns, append_row as append_generation_stats
+from src.slurm_submit import sbatch as slurm_sbatch
 from src.eval_jobs import (packed_runline, packed_gene_state, gene_output_path, pending_job_ids,
                            update_eval_clock, job_shared_with_running_gene)
 from src.cfg.constants import *
@@ -387,7 +388,9 @@ def submit_bash(file_path, **kwargs):
         return False, None, None
 
     create_bash_file(file_path, **kwargs)
-    result = subprocess.run([RUN_COMMAND, file_path], capture_output=True, text=True)
+    # sbatch waits out the per-user submit limit instead of losing the job (src/slurm_submit.py).
+    result = (subprocess.run([RUN_COMMAND, file_path], capture_output=True, text=True) if LOCAL
+              else slurm_sbatch([RUN_COMMAND, file_path]))
     local_output = None
     if result.returncode == 0 and LOCAL:
         local_output = result.stdout.strip()
@@ -568,7 +571,8 @@ def submit_genes(gene_ids):
     # Extra sbatch flags for gene jobs, e.g. GENE_SBATCH_FLAGS="--exclude=<bad nodes>" (same
     # variable the sliding-boundaries driver reads).
     extra_opt = shlex.split(os.getenv('GENE_SBATCH_FLAGS', '')) if not LOCAL else []
-    result = subprocess.run([RUN_COMMAND, *time_opt, *extra_opt, file_path], capture_output=True, text=True)
+    result = (subprocess.run([RUN_COMMAND, *time_opt, *extra_opt, file_path], capture_output=True, text=True)
+              if LOCAL else slurm_sbatch([RUN_COMMAND, *time_opt, *extra_opt, file_path]))
     if LOCAL:
         local_output = result.stdout.strip() + '\n' + result.stderr.strip()
         print("\t‣ Output:", local_output, flush=True)
