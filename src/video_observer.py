@@ -72,8 +72,10 @@ CHAT_MODELS = {
                 "trust_remote_code": False},
     "molmo2": {"video_key": "video", "image_key": "image", "loader": "imagetext",
                "trust_remote_code": True},
+    # SmolVLM2's own examples put images before the question; with text first the
+    # 2.2B model answered with an immediate end-of-utterance in images mode.
     "smolvlm2": {"video_key": "path", "image_key": "path", "loader": "imagetext",
-                 "trust_remote_code": False},
+                 "trust_remote_code": False, "media_first": True},
 }
 
 
@@ -185,10 +187,13 @@ def build_chat_content(cfg: dict, input_mode: str, text: str,
         content.append({"type": "video", cfg["video_key"]: mp4_path})
         return content
     key = cfg["image_key"]
+    images = []
     for f in frames:
         val = image_loader(f) if (key == "image" and image_loader) else f
-        content.append({"type": "image", key: val})
-    return content
+        images.append({"type": "image", key: val})
+    if cfg.get("media_first"):
+        return images + content
+    return content + images
 
 
 def _sampling_from_env() -> dict:
@@ -351,6 +356,14 @@ class VideoObserver:
         return {k: (v.to(dev, dtype=dt) if getattr(v, "is_floating_point", lambda: False)()
                     else v.to(dev)) for k, v in inputs.items()}
 
+    def _log_input_shapes(self, inputs) -> None:
+        """Print once what the model actually receives (frame count shows here)."""
+        if getattr(self, "_shapes_logged", False):
+            return
+        self._shapes_logged = True
+        shapes = {k: tuple(getattr(v, "shape", ())) for k, v in dict(inputs).items()}
+        print(f"[VideoObserver] model inputs: {shapes}", flush=True)
+
     def _decode(self, inputs, out) -> str:
         prompt_len = inputs["input_ids"].shape[1]
         new_ids = out[0][prompt_len:]
@@ -374,10 +387,17 @@ class VideoObserver:
                 mp4 = self._write_mp4(frames, os.path.join(tmp, "clip.mp4"))
             content = build_chat_content(self.chat_cfg, self.input_mode, text, frames,
                                          mp4, image_loader=self._open_image)
+            extra: dict = {}
+            if self.input_mode == "video" and os.environ.get("VLM_SAMPLE_FRAMES") != "1":
+                # The clip already holds exactly the frames we chose; stop the model's
+                # processor from resampling it (it may keep only a few frames, or ask
+                # for more frames than the clip has).
+                extra["processor_kwargs"] = {"do_sample_frames": False}
             inputs = self.processor.apply_chat_template(
                 [{"role": "user", "content": content}], tokenize=True,
                 add_generation_prompt=True, return_dict=True, return_tensors="pt",
-                padding=True)
+                padding=True, **extra)
+            self._log_input_shapes(inputs)
             inputs = self._to_device(inputs)
         with self.torch.inference_mode():
             out = self.model.generate(**inputs, **self._gen_kwargs())

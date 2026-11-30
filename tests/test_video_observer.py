@@ -96,7 +96,7 @@ def test_build_chat_content_video_and_images():
     imgs = vo.build_chat_content(gemma, "images", "hi", ["a", "b"], image_loader=lambda p: f"PIL({p})")
     assert imgs[1:] == [{"type": "image", "image": "PIL(a)"}, {"type": "image", "image": "PIL(b)"}]
     imgs = vo.build_chat_content(smol, "images", "hi", ["a"], image_loader=lambda p: f"PIL({p})")
-    assert imgs[1] == {"type": "image", "path": "a"}       # smolvlm takes paths
+    assert imgs == [{"type": "image", "path": "a"}, {"type": "text", "text": "hi"}]  # media first
     assert vo.build_chat_content(gemma, "video", "hi", []) == [{"type": "text", "text": "hi"}]
     with pytest.raises(ValueError):
         vo.build_chat_content(gemma, "video", "hi", ["a"], None)
