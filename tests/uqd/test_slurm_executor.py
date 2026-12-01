@@ -24,6 +24,7 @@ class FakeSlurm:
         self.final_state = final_state
         self.calls = []
         self.jobs = {}          # job id -> {"log", "done", "left", "steps"}
+        self.submitted = 0
         self.cancelled = []
         monkeypatch.setattr(executors.time, "time", lambda: self.clock)
         monkeypatch.setattr(executors.time, "sleep", self.sleep)
@@ -38,7 +39,8 @@ class FakeSlurm:
                     if event == "start":
                         open(job["log"], "w").close()
                     elif event == "done":
-                        open(job["done"], "w").close()
+                        with open(job["done"], "w") as f:
+                            f.write('{"status": "ok"}')
                     elif event == "end":
                         job["left"] = True
 
@@ -46,10 +48,11 @@ class FakeSlurm:
         self.calls.append(cmd)
         out = ""
         if cmd[0] == "sbatch":
-            job_id = str(1000 + len(self.jobs))
+            job_id = str(1000 + self.submitted)
             script = cmd[-1]
             tag = os.path.splitext(script)[0]
-            steps = self.timelines[len(self.jobs)]
+            steps = self.timelines[self.submitted]
+            self.submitted += 1
             self.jobs[job_id] = {"log": tag + ".out", "done": self.done_path, "left": False,
                                  "steps": steps, "fired": set()}
             out = job_id
@@ -125,3 +128,70 @@ def test_no_scontrol_call_without_excluded_nodes(tmp_path, monkeypatch, exclude)
     fake = _fake(monkeypatch, tmp_path, [[(60, "start"), (120, "done"), (120, "end")]])
     assert _run(fake, _executor(tmp_path, exclude_nodes=exclude), tmp_path) is None
     assert not any(c[0] == "scontrol" for c in fake.calls)
+
+
+# --- resumed generations: stale logs, finished results, still-queued jobs ---
+from src.uqd.engine import TrainSpec  # noqa: E402
+
+
+def _spec():
+    return TrainSpec("geneA", "geneA@t7", 0, 7, 100, 10)
+
+
+def test_a_stale_log_from_an_earlier_job_does_not_start_the_clock(tmp_path, monkeypatch):
+    # A retry of the same spec: the earlier attempt's log is already there. Queued 5 h,
+    # trains 30 min, timeout 3 h: the old log must not count as this job's start.
+    stats_dir = tmp_path / "stats"
+    stats_dir.mkdir()
+    done = str(stats_dir / "geneA_seed7_stats.json")
+    fake = FakeSlurm(monkeypatch, [[(5 * 3600, "start"), (5 * 3600 + 1800, "done"), (5 * 3600 + 1800, "end")]],
+                     done_path=done)
+    ex = _executor(tmp_path, timeout=3 * 3600)
+    os.makedirs(ex.work_dir, exist_ok=True)
+    open(os.path.join(ex.work_dir, "train_geneA_seed7.out"), "w").close()
+    [(spec, stats, kind)] = ex.run_trains([_spec()], 1000, "Walker2d-v5", 1000, str(tmp_path / "m"), str(stats_dir))
+    assert kind is None and stats["status"] == "ok"
+    assert fake.cancelled == []
+    assert any(name.startswith("train_geneA_seed7.out.prev") for name in os.listdir(ex.work_dir))
+
+
+def test_run_trains_reuses_a_finished_result_without_submitting(tmp_path, monkeypatch):
+    fake = _fake(monkeypatch, tmp_path, [])
+    ex = _executor(tmp_path)
+    stats_dir = tmp_path / "stats"
+    stats_dir.mkdir()
+    (stats_dir / "geneA_seed7_stats.json").write_text('{"status": "ok", "mean_reward": 1.0}')
+    [(spec, stats, kind)] = ex.run_trains([_spec()], 1000, "Walker2d-v5", 1000, str(tmp_path / "m"), str(stats_dir))
+    assert kind is None and stats["mean_reward"] == 1.0
+    assert not any(c[0] == "sbatch" for c in fake.calls)
+
+
+def test_run_trains_adopts_a_job_still_queued_from_the_previous_controller(tmp_path, monkeypatch):
+    stats_dir = tmp_path / "stats"
+    stats_dir.mkdir()
+    done = str(stats_dir / "geneA_seed7_stats.json")
+    fake = FakeSlurm(monkeypatch, [], done_path=done)
+    fake.jobs["999"] = {"log": "", "done": done, "left": False, "fired": set(),
+                        "steps": [(600, "done"), (600, "end")]}
+    ex = _executor(tmp_path)
+    os.makedirs(ex.work_dir, exist_ok=True)
+    with open(os.path.join(ex.work_dir, "train_geneA_seed7.jobid"), "w") as f:
+        f.write("999\n")
+    [(spec, stats, kind)] = ex.run_trains([_spec()], 1000, "Walker2d-v5", 1000, str(tmp_path / "m"), str(stats_dir))
+    assert kind is None and stats["status"] == "ok"
+    assert not any(c[0] == "sbatch" for c in fake.calls)
+
+
+def test_a_finished_previous_job_is_not_adopted(tmp_path, monkeypatch):
+    stats_dir = tmp_path / "stats"
+    stats_dir.mkdir()
+    done = str(stats_dir / "geneA_seed7_stats.json")
+    fake = FakeSlurm(monkeypatch, [[(60, "start"), (120, "done"), (120, "end")]], done_path=done)
+    fake.jobs["999"] = {"log": "", "done": done, "left": True, "fired": set(), "steps": []}
+    ex = _executor(tmp_path)
+    os.makedirs(ex.work_dir, exist_ok=True)
+    with open(os.path.join(ex.work_dir, "train_geneA_seed7.jobid"), "w") as f:
+        f.write("999\n")
+    [(spec, stats, kind)] = ex.run_trains([_spec()], 1000, "Walker2d-v5", 1000, str(tmp_path / "m"), str(stats_dir))
+    assert kind is None
+    assert sum(c[0] == "sbatch" for c in fake.calls) == 1

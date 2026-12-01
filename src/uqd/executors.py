@@ -159,9 +159,28 @@ class SlurmExecutor:
         self.max_queue_seconds = max_queue_seconds or 0
         os.makedirs(work_dir, exist_ok=True)
 
-    def _submit(self, command, tag):
+    def _submit(self, command, tag, adopt=False):
+        """Submit one job; returns (job_id or None, log path).
+
+        Train tags are deterministic (gene + seed), so a controller that resumes
+        a generation can meet the jobs of the controller before it:
+        * ``adopt``: if a job for this tag (recorded in <tag>.jobid) is still
+          queued or running, wait for it instead of submitting a duplicate that
+          would later overwrite its checkpoint;
+        * an old log for the tag is moved aside before submitting, because the
+          run clock starts when the log appears.
+        """
         script = os.path.join(self.work_dir, f"{tag}.sh")
         log = os.path.join(self.work_dir, f"{tag}.out")
+        jobid_file = os.path.join(self.work_dir, f"{tag}.jobid")
+        if adopt and os.path.exists(jobid_file):
+            with open(jobid_file, encoding="utf-8") as f:
+                previous = f.read().strip()
+            if previous and self._in_queue(previous):
+                print(f"\t‣ Reusing queued job {previous} for {tag}", flush=True)
+                return previous, log
+        if os.path.exists(log):
+            os.replace(log, f"{log}.prev{int(time.time())}")
         body = self.template.replace("{output}", log).replace("{command}", command)
         with open(script, "w", encoding="utf-8") as f:
             f.write(body)
@@ -172,6 +191,8 @@ class SlurmExecutor:
         if proc.returncode != 0:
             return None, log
         job_id = proc.stdout.strip().split(";")[0]
+        with open(jobid_file, "w", encoding="utf-8") as f:
+            f.write(job_id + "\n")
         if self.exclude_nodes:
             subprocess.run(["scontrol", "update", f"JobId={job_id}", f"ExcNodeList={self.exclude_nodes}"],
                            capture_output=True, text=True)
@@ -265,17 +286,23 @@ class SlurmExecutor:
         return results
 
     def run_trains(self, specs, timesteps, env_id, eval_max_steps, model_dir, stats_dir):
-        jobs = []
+        jobs, out = [], []
         for spec in specs:
             path = train_stats_path(stats_dir, spec)
+            # A complete result for this exact spec (same gene, training seed and
+            # evaluation seeds) already exists, e.g. written by the previous
+            # controller's job: use it rather than training the same thing again.
+            stats, _ = read_json(path) if os.path.exists(path) else (None, None)
+            if isinstance(stats, dict) and stats.get("status") in ("ok", "failed"):
+                out.append((spec, stats, None))
+                continue
             if os.path.exists(path):
                 os.remove(path)
             cmd = " ".join(shlex.quote(x) for x in train_command(
                 self.python_cmd, spec, timesteps, env_id, eval_max_steps, model_dir, stats_dir))
-            job_id, log = self._submit(cmd, f"train_{spec.gene_id}_seed{spec.train_seed}")
+            job_id, log = self._submit(cmd, f"train_{spec.gene_id}_seed{spec.train_seed}", adopt=True)
             jobs.append((job_id, path, log, spec))
         outcome = self._wait([(j, p, l) for j, p, l, _ in jobs])
-        out = []
         for job_id, path, _, spec in jobs:
             stats, err = read_json(path)
             kind = None
