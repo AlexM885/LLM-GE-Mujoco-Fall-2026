@@ -4,6 +4,9 @@
 #
 #   scripts/uqd_pilot.sh            # dry run: print every run's settings and command
 #   scripts/uqd_pilot.sh --submit   # queue the controller chains
+#   PILOT_EXTEND=N scripts/uqd_pilot.sh [--submit]
+#                                   # add N more controllers to each run, each starting
+#                                   # after the run's current last controller (afterany)
 #
 # Settings below; each is overridable from the environment.
 set -euo pipefail
@@ -64,6 +67,26 @@ EOF
     echo
     echo "== $run"
     echo "   MUJOCO_UQD_PRESET=$preset MUJOCO_UQD_RUN_DIR=$PWD/$run/uqd"
+    if [ -n "${PILOT_EXTEND:-}" ]; then
+        last=$(grep '^controllers:' "$run/chain_jobs.txt" | tail -1 | awk '{print $NF}')
+        [ -n "$last" ] || { echo "no controllers recorded in $run/chain_jobs.txt" >&2; exit 1; }
+        prev="$last"; ids=""
+        for _ in $(seq 1 "$PILOT_EXTEND"); do
+            cmd=(sbatch --parsable --exclude="$BAD_NODES" --dependency="afterany:$prev" -p ice-cpu -t 18:00:00 run.sh)
+            if [ "$SUBMIT" = 1 ]; then
+                prev=$(MUJOCO_UQD_PRESET="$preset" MUJOCO_UQD_RUN_DIR="$PWD/$run/uqd" LLMGE_RUN="$run" "${cmd[@]}")
+                prev="${prev%%;*}"; ids="$ids $prev"
+            else
+                echo "   MUJOCO_UQD_PRESET=$preset MUJOCO_UQD_RUN_DIR=$PWD/$run/uqd LLMGE_RUN=$run ${cmd[*]}"
+                prev="<new id>"
+            fi
+        done
+        if [ "$SUBMIT" = 1 ]; then
+            { echo "# $(date -Is) extended, commit $(git rev-parse --short HEAD)"; echo "controllers:$ids"; } >> "$run/chain_jobs.txt"
+            echo "   added controllers:$ids (after $last)"
+        fi
+        continue
+    fi
     echo "   scripts/llmge_chain.sh $run 0 $CONTROLLERS_PER_RUN 18:00:00"
     if [ "$SUBMIT" = 1 ]; then
         MUJOCO_UQD_PRESET="$preset" MUJOCO_UQD_RUN_DIR="$PWD/$run/uqd" \
