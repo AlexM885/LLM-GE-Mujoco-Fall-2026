@@ -163,8 +163,14 @@ def evidence_repair(parts, input_filename, output_filename, top_p, temperature):
                                                os.getenv("LLMGE_REPAIR_PROVIDER", "parasail") or None,
                                                os.getenv("LLMGE_REPAIR_KEY_FILE", "~/.config/openrouter_key"),
                                                int(os.getenv("LLMGE_REPAIR_MAX_SIDE", "896")))
-            images = repair_vlm.images_for(request, work)
-            text, n_in = model.generate(txt2llm, images, 1024, temperature, top_p)
+            if os.getenv("LLMGE_REPAIR_TILE", "0").strip().lower() in ("1", "true", "yes", "on"):
+                # One grid image per clip, prompt sentences rewritten (providers with an image limit).
+                prompt_sent, images = repair_vlm.tiled(request, work)
+            else:
+                prompt_sent, images = txt2llm, repair_vlm.images_for(request, work)
+            request["prompt_sent"] = prompt_sent
+            text, n_in = model.generate(prompt_sent, images, int(os.getenv("LLMGE_REPAIR_MAX_TOKENS", "1024")),
+                                        temperature, top_p)
             response = {"generated_text": text, "model": model.name, "provider": model.provider,
                         "n_images": len(images), "input_tokens": n_in, "cost": model.cost, "error": None}
         except Exception as exc:  # noqa: BLE001 - a failed repair falls back to the stock mutation
