@@ -93,3 +93,36 @@ strong model.
 Why the tier exists at all: genes written by the team's LLM fail often enough for a repair to
 matter: 28 of the 195 saved Walker2d genes of the earlier LLM-GE runs (14%) score below 3,000 at
 300k steps.
+
+## Choosing the open-weight VLM (cheap check, Dec 2)
+
+The 160 repair prompts of the earlier repair test (10 fault-injected parents x 4 draws x 4 arms:
+no evidence, score line, score + curves as numbers, score + plot + frames) were replayed through
+allowed open models on OpenRouter (`scripts/vlm_spool_server.py --replay`, scored with
+`scripts/repair_replay_analyze.py`: does the child move the faulty setting back?).
+
+With the original prompt (a randomly drawn focus), no open model used the evidence; they make the
+edit the focus names:
+
+| model | with evidence | without |
+|---|---|---|
+| Gemma 3 27B, plot + 32 frames | 2/40 | 0/40 |
+| Llama 4 Maverick, plot + 2 frame grids | 4/40 | 1/40 |
+| Llama 3.3 70B, curves as numbers | 4/40 | 6/40 |
+| gpt-oss-120b, curves as numbers | 7/40 | 4/40 |
+
+Two changes to the repair prompt: no random focus ("find the setting most likely to cause the failure
+and change it"), and the default XQC configuration shown for comparison.
+
+| prompt | model | with evidence | without | McNemar p |
+|---|---|---|---|---|
+| no focus | Maverick, plot + grids | 23/40 | 22/40 | 1.0 |
+| no focus | gpt-oss-120b, numbers | 31/40 | 29/40 | 0.69 |
+| no focus + default | **Maverick, plot + grids** | **32/40** | **23/40** | **0.004** |
+| no focus + default | gpt-oss-120b, numbers | 40/40 | 40/40 | 1.0 |
+
+gpt-oss mostly copies the default (27 of 40 children with evidence are the default configuration);
+Maverick changes about 3 settings and keeps half of the parent's own non-default settings (4 of 40
+children are the default). The tier therefore uses Maverick with plot + frame grids, no focus, and
+the default shown. Gemma 3 27B's endpoints on DeepInfra take no images; Maverick's provider takes at
+most 10 images per prompt, hence one 4x4 grid per filmed episode.

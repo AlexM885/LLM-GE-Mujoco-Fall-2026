@@ -5,7 +5,7 @@
 #   scripts/tiered_run.sh <tier> <repeat> [--dry-run | --resume]
 #
 #   tier    control | vlm | emitters | sliding | claude | vlmrepair | repair
-#           (repair = control + an open-weight VLM, Gemma 3 27B, repairing failing parents from
+#           (repair = control + an open-weight VLM, Llama 4 Maverick, repairing failing parents from
 #           their curves and frames; compare it with control. docs/VLM_REPAIR_TIER.md)
 #   repeat  1, 2, 3, ...  (sets the run name cap_<tier>_r<repeat> and the training seed)
 #
@@ -85,13 +85,16 @@ case "$TIER" in
             export LLMGE_EVIDENCE_BELOW=3000
         fi ;;
     repair)
-        # The team's LLM server writes every gene, as in control. Only a mutation of a trained
-        # parent scoring below 3,000 goes to an open-weight VLM (Gemma 3 27B, hosted on OpenRouter,
-        # one pinned provider), with the parent's learning curves (plot and numbers) and frames.
-        export LLMGE_REPAIR_API=openrouter LLMGE_REPAIR_MODEL="${LLMGE_REPAIR_MODEL:-google/gemma-3-27b-it}"
+        # The team's LLM server writes every gene, as in control. Only a mutation of a trained parent
+        # scoring below 3,000 goes to an open-weight VLM, Llama 4 Maverick (Meta), hosted on OpenRouter
+        # (one pinned provider), with the parent's score, learning-curve plot and frames (one grid per
+        # filmed episode), the default configuration for comparison, and a request to diagnose and fix
+        # (no random focus). The cheap check that chose this setup: docs/VLM_REPAIR_TIER.md.
+        export LLMGE_REPAIR_API=openrouter LLMGE_REPAIR_MODEL="${LLMGE_REPAIR_MODEL:-meta-llama/llama-4-maverick}"
         export LLMGE_REPAIR_PROVIDER="${LLMGE_REPAIR_PROVIDER:-parasail}"
         export LLMGE_REPAIR_KEY_FILE="${LLMGE_REPAIR_KEY_FILE:-$HOME/.config/openrouter_key}"
-        export LLMGE_EVIDENCE_PARTS=default,table,plot,frames
+        export LLMGE_REPAIR_TILE=1 LLMGE_REPAIR_MAX_SIDE=1344 LLMGE_REPAIR_FOCUS=0 LLMGE_REPAIR_SHOW_DEFAULT=1
+        export LLMGE_EVIDENCE_PARTS=default,plot,frames
         export LLMGE_GENE_CAPTURE=1 LLMGE_MUTATION_EVIDENCE=vlm LLMGE_EVIDENCE_BELOW=3000
         [ -r "$LLMGE_REPAIR_KEY_FILE" ] || { echo "repair tier: no readable key file $LLMGE_REPAIR_KEY_FILE" >&2; [ "$DRY" = 1 ] || exit 1; } ;;
 esac
