@@ -9,6 +9,7 @@ scripts/vlm_spool_server.py uses the same pieces to serve the model from a GPU j
 """
 import json
 import os
+import re
 import time
 
 SYSTEM_PROMPT = ("You are the code-writing model of an evolutionary search over reinforcement-learning "
@@ -155,6 +156,39 @@ class OpenRouterModel:
                 last = repr(exc)[:300]
             time.sleep(10 * (attempt + 1))
         raise RuntimeError(f"OpenRouter call failed: {last}")
+
+
+_CLIP_LINE = re.compile(r"Images (\d+) to (\d+) are (\d+) frames of one episode(.*?), in time order, (\d+) ms apart\.")
+
+
+def tile_frames(paths, out_path, cols=4):
+    """One grid image of ``paths`` (left to right, top to bottom)."""
+    from PIL import Image
+    frames = [Image.open(p).convert("RGB") for p in paths]
+    w, h = frames[0].size
+    rows = (len(frames) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * w, rows * h), "white")
+    for k, frame in enumerate(frames):
+        sheet.paste(frame.resize((w, h)), ((k % cols) * w, (k // cols) * h))
+    sheet.save(out_path)
+    return out_path
+
+
+def tiled(request, work):
+    """(prompt, images) with each clip's frames as one grid image and the prompt's image
+    sentences rewritten to match: for providers that take few images per prompt."""
+    evidence = request.get("evidence") or {}
+    images = []
+    if evidence.get("plot", True) and evidence.get("curves"):
+        images.append(draw_curves(evidence, os.path.join(work, "curves.png")))
+    for k, clip in enumerate(evidence.get("clips", [])):
+        images.append(tile_frames(clip["frames"], os.path.join(work, f"clip{k}.png")))
+    counter = iter(range(2 if evidence.get("plot", True) else 1, 100))
+
+    def sentence(m):
+        return (f"Image {next(counter)} is a grid of {m.group(3)} frames of one episode{m.group(4)}, in time "
+                f"order left to right and top to bottom, {m.group(5)} ms apart.")
+    return _CLIP_LINE.sub(sentence, request["prompt"]), images
 
 
 def images_for(request, work):

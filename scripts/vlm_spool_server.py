@@ -35,7 +35,7 @@ import time
 import traceback
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
-from repair_vlm import SYSTEM_PROMPT, DEFAULT_MODEL, log, draw_curves, OpenRouterModel, images_for  # noqa: E402,F401
+from repair_vlm import SYSTEM_PROMPT, DEFAULT_MODEL, log, draw_curves, OpenRouterModel, images_for, tiled  # noqa: E402,F401
 
 
 class Model:
@@ -77,8 +77,9 @@ def answer(model, request, keep, args):
     os.makedirs(work, exist_ok=True)
     start = time.time()
     try:
-        images = images_for(request, work)
-        text, n_in = model.generate(request["prompt"], images, max(int(request.get("max_new_tokens", 850)),
+        prompt, images = (tiled(request, work) if args.tile and request.get("evidence")
+                          else (request["prompt"], images_for(request, work)))
+        text, n_in = model.generate(prompt, images, max(int(request.get("max_new_tokens", 850)),
                                                                   args.min_new_tokens),
                                     float(request.get("temperature", 0.2)), float(request.get("top_p", 0.15)))
         response = {"id": rid, "generated_text": text, "model": model.name, "n_images": len(images),
@@ -113,6 +114,7 @@ def main():
     ap.add_argument("--api", choices=["openrouter"], help="call a hosted copy of the model instead of a local GPU")
     ap.add_argument("--provider", default="parasail", help="OpenRouter provider to pin ('' = let OpenRouter route)")
     ap.add_argument("--key-file", default="~/.config/openrouter_key")
+    ap.add_argument("--tile", action="store_true", help="each clip's frames as one grid image (few-image providers)")
     ap.add_argument("--replay", help="file listing request JSON paths to answer instead of the spool")
     ap.add_argument("--out", help="with --replay: directory for the answers")
     args = ap.parse_args()
