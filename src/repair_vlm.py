@@ -103,6 +103,8 @@ class OpenRouterModel:
             self.key = f.read().strip()
         if not self.key:
             raise SystemExit(f"{key_file} is empty")
+        if any(m in name.lower() for m in ("deepseek", "qwen", "yi-", "internlm", "glm", "baichuan", "minimax", "kimi")):
+            raise SystemExit(f"model {name!r} is not allowed (no Chinese-origin models)")
         self.name, self.provider, self.max_side = name, provider, max_side
         self.timeout, self.retries = timeout, retries
         self.cost = 0.0

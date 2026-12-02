@@ -99,7 +99,18 @@ def submit_spool(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15, server
     return (None, None) if return_gen else None
 
 
+#: Model families this team may not use (course rule: no Chinese-origin models).
+BANNED_MODEL_MARKERS = ("deepseek", "qwen", "yi-", "internlm", "glm", "baichuan", "minimax", "kimi", "moonshot")
+
+
+def check_model_allowed(name):
+    """Raise if ``name`` (a model id or alias) is a banned model family."""
+    if any(marker in str(name).lower() for marker in BANNED_MODEL_MARKERS):
+        raise ValueError(f"model {name!r} is not allowed (no Chinese-origin models)")
+
+
 def get_llm_code_generator(llm_model):
+    check_model_allowed(llm_model)
     # A run with a request spool sends every LLM call there.
     if LLM_SPOOL:
         return submit_spool, llm_code_qc_hf
