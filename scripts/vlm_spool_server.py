@@ -111,7 +111,7 @@ def main():
     ap.add_argument("--max-side", type=int, default=896, help="longest image side given to the model")
     ap.add_argument("--min-new-tokens", type=int, default=1024)
     ap.add_argument("--api", choices=["openrouter"], help="call a hosted copy of the model instead of a local GPU")
-    ap.add_argument("--provider", default="deepinfra", help="OpenRouter provider to pin ('' = let OpenRouter route)")
+    ap.add_argument("--provider", default="parasail", help="OpenRouter provider to pin ('' = let OpenRouter route)")
     ap.add_argument("--key-file", default="~/.config/openrouter_key")
     ap.add_argument("--replay", help="file listing request JSON paths to answer instead of the spool")
     ap.add_argument("--out", help="with --replay: directory for the answers")

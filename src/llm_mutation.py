@@ -160,7 +160,7 @@ def evidence_repair(parts, input_filename, output_filename, top_p, temperature):
         os.makedirs(work, exist_ok=True)
         try:
             model = repair_vlm.OpenRouterModel(os.getenv("LLMGE_REPAIR_MODEL", repair_vlm.DEFAULT_MODEL),
-                                               os.getenv("LLMGE_REPAIR_PROVIDER", "deepinfra") or None,
+                                               os.getenv("LLMGE_REPAIR_PROVIDER", "parasail") or None,
                                                os.getenv("LLMGE_REPAIR_KEY_FILE", "~/.config/openrouter_key"),
                                                int(os.getenv("LLMGE_REPAIR_MAX_SIDE", "896")))
             images = repair_vlm.images_for(request, work)

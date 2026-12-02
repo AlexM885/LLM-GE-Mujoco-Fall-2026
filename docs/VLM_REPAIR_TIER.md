@@ -78,7 +78,7 @@ mutation. Compare `repair` with `control` at the same repeat numbers (same train
 with `analysis/scripts/tier_stats.py`.
 
 Gemma is called on OpenRouter (`LLMGE_REPAIR_API=openrouter`, one pinned provider,
-`LLMGE_REPAIR_PROVIDER`, default `deepinfra`, no fallbacks), straight from the mutation job: PACE
+`LLMGE_REPAIR_PROVIDER`, default `parasail`, no fallbacks; DeepInfra's Gemma 3 27B endpoints on OpenRouter do not accept images), straight from the mutation job: PACE
 compute nodes reach the internet, so no GPU and no extra job are needed. Each call costs a fraction
 of a cent (about 12k tokens at about $0.08 per million). Put an OpenRouter key in
 `~/.config/openrouter_key` (`chmod 600`) on PACE, or point `LLMGE_REPAIR_KEY_FILE` at it. Every

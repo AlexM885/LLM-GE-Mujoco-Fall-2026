@@ -89,7 +89,7 @@ case "$TIER" in
         # parent scoring below 3,000 goes to an open-weight VLM (Gemma 3 27B, hosted on OpenRouter,
         # one pinned provider), with the parent's learning curves (plot and numbers) and frames.
         export LLMGE_REPAIR_API=openrouter LLMGE_REPAIR_MODEL="${LLMGE_REPAIR_MODEL:-google/gemma-3-27b-it}"
-        export LLMGE_REPAIR_PROVIDER="${LLMGE_REPAIR_PROVIDER:-deepinfra}"
+        export LLMGE_REPAIR_PROVIDER="${LLMGE_REPAIR_PROVIDER:-parasail}"
         export LLMGE_REPAIR_KEY_FILE="${LLMGE_REPAIR_KEY_FILE:-$HOME/.config/openrouter_key}"
         export LLMGE_EVIDENCE_PARTS=default,table,plot,frames
         export LLMGE_GENE_CAPTURE=1 LLMGE_MUTATION_EVIDENCE=vlm LLMGE_EVIDENCE_BELOW=3000
