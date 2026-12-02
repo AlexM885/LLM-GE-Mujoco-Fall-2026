@@ -20,6 +20,11 @@ Requests older than --max-age-hours are skipped (their job has stopped waiting).
 --replay LIST --out DIR answers the request files listed in LIST (one path per line) into DIR
 instead of the spool, skipping any already answered there; it is how a saved set of prompts is
 put to another model.
+
+--api openrouter sends each call to the same open-weight model hosted on OpenRouter instead of
+loading it on a GPU (no GPU job needed; runs on a login node or anywhere with internet). The key
+is read from --key-file (default ~/.config/openrouter_key) and never printed. --provider pins one
+provider with fallbacks off, so every call is served the same way.
 """
 import argparse
 import glob
@@ -144,6 +149,68 @@ class Model:
         return text, n_in
 
 
+class OpenRouterModel:
+    """The same interface as Model, served by OpenRouter's OpenAI-compatible endpoint."""
+    URL = "https://openrouter.ai/api/v1/chat/completions"
+
+    def __init__(self, name, provider, key_file, max_side, timeout=600, retries=5):
+        key_file = os.path.expanduser(key_file)
+        with open(key_file) as f:
+            self.key = f.read().strip()
+        if not self.key:
+            raise SystemExit(f"{key_file} is empty")
+        self.name, self.provider, self.max_side = name, provider, max_side
+        self.timeout, self.retries = timeout, retries
+        self.cost = 0.0
+        log(f"OpenRouter model {name}" + (f", provider {provider} only" if provider else ""))
+
+    def _image_url(self, path):
+        import base64
+        import io
+        from PIL import Image
+        image = Image.open(path).convert("RGB")
+        image.thumbnail((self.max_side, self.max_side))
+        buf = io.BytesIO()
+        image.save(buf, format="PNG")
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+    def generate(self, prompt, image_paths, max_new_tokens, temperature, top_p):
+        import urllib.error
+        import urllib.request
+        content = []
+        for k, path in enumerate(image_paths, 1):
+            content += [{"type": "text", "text": f"Image {k}:"},
+                        {"type": "image_url", "image_url": {"url": self._image_url(path)}}]
+        content.append({"type": "text", "text": prompt})
+        body = {"model": self.name, "max_tokens": max_new_tokens, "temperature": temperature, "top_p": top_p,
+                "messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": content}],
+                "usage": {"include": True}}
+        if self.provider:
+            body["provider"] = {"order": [self.provider], "allow_fallbacks": False}
+        data = json.dumps(body).encode()
+        last = None
+        for attempt in range(self.retries):
+            request = urllib.request.Request(self.URL, data=data, method="POST", headers={
+                "Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
+                "X-Title": "LLM-GE evidence repair"})
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    out = json.load(response)
+                if "error" in out:
+                    raise RuntimeError(str(out["error"])[:300])
+                usage = out.get("usage") or {}
+                self.cost += float(usage.get("cost") or 0.0)
+                return out["choices"][0]["message"]["content"], usage.get("prompt_tokens")
+            except urllib.error.HTTPError as exc:
+                last = f"HTTP {exc.code}: {exc.read()[:300]!r}"
+                if exc.code in (400, 401, 402, 403, 404):
+                    break  # not worth retrying
+            except Exception as exc:  # noqa: BLE001 - network errors are retried
+                last = repr(exc)[:300]
+            time.sleep(10 * (attempt + 1))
+        raise RuntimeError(f"OpenRouter call failed: {last}")
+
+
 def images_for(request, work):
     evidence = request.get("evidence")
     if not evidence:
@@ -200,10 +267,17 @@ def main():
     ap.add_argument("--max-age-hours", type=float, default=6.0)
     ap.add_argument("--max-side", type=int, default=896, help="longest image side given to the model")
     ap.add_argument("--min-new-tokens", type=int, default=1024)
+    ap.add_argument("--api", choices=["openrouter"], help="call a hosted copy of the model instead of a local GPU")
+    ap.add_argument("--provider", default="deepinfra", help="OpenRouter provider to pin ('' = let OpenRouter route)")
+    ap.add_argument("--key-file", default="~/.config/openrouter_key")
     ap.add_argument("--replay", help="file listing request JSON paths to answer instead of the spool")
     ap.add_argument("--out", help="with --replay: directory for the answers")
     args = ap.parse_args()
-    model = Model(args.model, args.max_side)
+    if args.api == "openrouter":
+        name = args.model if "/" in args.model and not os.path.isdir(args.model) else DEFAULT_MODEL
+        model = OpenRouterModel(name, args.provider or None, args.key_file, args.max_side)
+    else:
+        model = Model(args.model, args.max_side)
     start = time.time()
 
     if args.replay:
@@ -217,7 +291,8 @@ def main():
             response = answer(model, request, args.keep or os.path.join(args.out, "keep"), args)
             write_atomic(target, response)
             log(f"[{k}/{len(paths)}] {request['id']} {request.get('child', '')}: {response['n_images']} images, "
-                f"{response.get('secs')} s, error {response['error']}")
+                f"{response.get('secs')} s, error {response['error']}"
+                + (f", total cost ${model.cost:.3f}" if hasattr(model, "cost") else ""))
             if time.time() - start > args.max_hours * 3600:
                 log("time is up"); break
         return
@@ -250,7 +325,8 @@ def main():
             response = answer(model, request, keep, args)
             write_atomic(os.path.join(resp_dir, name), response)
             log(f"{request['id']} {request.get('operator', '?')} parent {request.get('parent')}: "
-                f"{response['n_images']} images, {response.get('secs')} s, error {response['error']}")
+                f"{response['n_images']} images, {response.get('secs')} s, error {response['error']}"
+                + (f", total cost ${model.cost:.3f}" if hasattr(model, "cost") else ""))
             served += 1
         if not served:
             time.sleep(args.poll)
