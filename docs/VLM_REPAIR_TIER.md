@@ -66,13 +66,30 @@ both runs the same training seeds. Read them like every tier: `generation_stats.
 repairs the lines `EVIDENCE REPAIR of <parent>` in the mutation job logs
 (`run_job_outputs/evolution/`) and the relay's saved requests (`"operator": "repair"`).
 
-## Tier `repair`: the repair on top of the team's own pipeline (added Nov 30)
+## Tier `repair`: the repair on top of the team's own pipeline, with an open-weight VLM
 
-In `cap_vlmrepair_r1` the repair never fired: with Claude writing every gene and the cost cap on,
-1 of 163 trained genes scored below 3,000, and it was never drawn as a parent. Genes written by the
-team's LLM (Llama 3.3 70B) fail far more often: 28 of the 195 saved Walker2d genes of the earlier
-LLM-GE runs (14%) score below 3,000 at 300k steps. So the tier `repair` is `control` unchanged (the
-team's LLM server writes every gene) plus one thing: a mutation whose parent trained and scores below
-3,000 is sent instead to Claude with the parent's curves and frames, through the request spool
-(`LLMGE_REPAIR_SPOOL`). Compare it with `control` at the same repeat number (same training seeds).
-Its gene jobs also film each gene (a minute or two more per job); that changes speed, not results.
+The team may only use open-weight models, so this is the tier to run. It is `control` unchanged
+(the team's Llama 3.3 70B server writes every gene, same settings) plus one thing: a mutation whose
+parent trained and scores below 3,000 is sent to **Gemma 3 27B** (Google, open weights) with the
+parent's learning curves as a plot and as numbers, its score, and 16 frames each of its best and
+worst seed, and the model rewrites one or both gene functions (`src/llm_mutation.py:
+evidence_repair`, `src/repair_vlm.py`). Any failed or invalid repair falls back to the stock
+mutation. Compare `repair` with `control` at the same repeat numbers (same training seeds), e.g.
+with `analysis/scripts/tier_stats.py`.
+
+Gemma is called on OpenRouter (`LLMGE_REPAIR_API=openrouter`, one pinned provider,
+`LLMGE_REPAIR_PROVIDER`, default `deepinfra`, no fallbacks), straight from the mutation job: PACE
+compute nodes reach the internet, so no GPU and no extra job are needed. Each call costs a fraction
+of a cent (about 12k tokens at about $0.08 per million). Put an OpenRouter key in
+`~/.config/openrouter_key` (`chmod 600`) on PACE, or point `LLMGE_REPAIR_KEY_FILE` at it. Every
+call is kept under `<run>/repairs/` (request, plot, answer). `scripts/vlm_spool_server.py` can
+instead serve the same model from a PACE GPU (`scripts/vlm_spool_server.sbatch`).
+
+Why numbers as well as images: the open VLMs we tested (Gemma 3 27B, LLaVA-NeXT-Video 7B,
+Perception-LM 8B) answered the same on real, shuffled and black frames in our perception probe, so
+the frames alone are unlikely to carry the diagnosis; the curves as numbers carry it for a
+strong model.
+
+Why the tier exists at all: genes written by the team's LLM fail often enough for a repair to
+matter: 28 of the 195 saved Walker2d genes of the earlier LLM-GE runs (14%) score below 3,000 at
+300k steps.

@@ -96,7 +96,8 @@ def evidence_repair(parts, input_filename, output_filename, top_p, temperature):
     child, a failed gene), it scores at or above LLMGE_EVIDENCE_BELOW, or the
     model's answer is missing, invalid or changes nothing.
     """
-    if os.getenv("LLMGE_MUTATION_EVIDENCE", "none").strip().lower() != "vlm" or not llm_utils.REPAIR_SPOOL:
+    api = os.getenv("LLMGE_REPAIR_API", "").strip().lower()
+    if os.getenv("LLMGE_MUTATION_EVIDENCE", "none").strip().lower() != "vlm" or not (api or llm_utils.REPAIR_SPOOL):
         return False
     below = os.getenv("LLMGE_EVIDENCE_BELOW", "").strip()
     if not below:
@@ -145,12 +146,40 @@ def evidence_repair(parts, input_filename, output_filename, top_p, temperature):
                .replace("<ROBOT_TASK_NOTE>", globals().get("ROBOT_TASK_NOTE", "")))
     box_print("EVIDENCE REPAIR PROMPT", print_bbox_len=60, new_line_end=False)
     print(txt2llm, flush=True)
-    llm_utils.SPOOL_REQUEST_EXTRA = {"operator": "repair", "parent": parent_id, "child": child_id,
-                                     "focus": focus[0], "parent_score": score, "evidence": evidence["request"]}
-    try:
-        text = llm_utils.submit_spool(txt2llm, temperature=temperature, top_p=top_p, spool=llm_utils.REPAIR_SPOOL)
-    finally:
-        llm_utils.SPOOL_REQUEST_EXTRA = {}
+    request = {"id": f"{time.strftime('%Y%m%dT%H%M%S')}_{child_id}", "operator": "repair", "parent": parent_id,
+               "child": child_id, "focus": focus[0], "parent_score": score, "evidence": evidence["request"],
+               "prompt": txt2llm, "temperature": temperature, "top_p": top_p, "max_new_tokens": 1024,
+               "created": time.time(), "run": os.getenv("LLMGE_RUN")}
+    if api:
+        # The open-weight VLM, called from this job (src/repair_vlm.py). Every call is kept
+        # under LLMGE_REPAIR_LOG (default <run>/repairs) for the read-out.
+        import json
+        import repair_vlm
+        log_dir = os.getenv("LLMGE_REPAIR_LOG") or os.path.join(ROOT_DIR, os.getenv("LLMGE_RUN", "."), "repairs")
+        work = os.path.join(log_dir, request["id"])
+        os.makedirs(work, exist_ok=True)
+        try:
+            model = repair_vlm.OpenRouterModel(os.getenv("LLMGE_REPAIR_MODEL", repair_vlm.DEFAULT_MODEL),
+                                               os.getenv("LLMGE_REPAIR_PROVIDER", "deepinfra") or None,
+                                               os.getenv("LLMGE_REPAIR_KEY_FILE", "~/.config/openrouter_key"),
+                                               int(os.getenv("LLMGE_REPAIR_MAX_SIDE", "896")))
+            images = repair_vlm.images_for(request, work)
+            text, n_in = model.generate(txt2llm, images, 1024, temperature, top_p)
+            response = {"generated_text": text, "model": model.name, "provider": model.provider,
+                        "n_images": len(images), "input_tokens": n_in, "cost": model.cost, "error": None}
+        except Exception as exc:  # noqa: BLE001 - a failed repair falls back to the stock mutation
+            text, response = None, {"generated_text": None, "error": repr(exc)[:500]}
+        with open(os.path.join(work, "request.json"), "w") as f:
+            json.dump(request, f, indent=1)
+        with open(os.path.join(work, "response.json"), "w") as f:
+            json.dump(response, f, indent=1)
+        print(f"Evidence repair call: {response.get('n_images', 0)} images, error {response['error']}", flush=True)
+    else:
+        llm_utils.SPOOL_REQUEST_EXTRA = {k: v for k, v in request.items() if k not in ("id", "prompt")}
+        try:
+            text = llm_utils.submit_spool(txt2llm, temperature=temperature, top_p=top_p, spool=llm_utils.REPAIR_SPOOL)
+        finally:
+            llm_utils.SPOOL_REQUEST_EXTRA = {}
     code_from_llm = clean_code_from_llm(text) if text else None
     if not code_from_llm or code_from_llm == "ERROR":
         print(f"Evidence repair of {parent_id}: no code block returned; stock mutation", flush=True)

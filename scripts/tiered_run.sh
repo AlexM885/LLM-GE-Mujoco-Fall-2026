@@ -5,8 +5,8 @@
 #   scripts/tiered_run.sh <tier> <repeat> [--dry-run | --resume]
 #
 #   tier    control | vlm | emitters | sliding | claude | vlmrepair | repair
-#           (repair = control + Claude repairing failing parents with their curves and
-#           frames; compare it with control. claude, vlmrepair: docs/VLM_REPAIR_TIER.md)
+#           (repair = control + an open-weight VLM, Gemma 3 27B, repairing failing parents from
+#           their curves and frames; compare it with control. docs/VLM_REPAIR_TIER.md)
 #   repeat  1, 2, 3, ...  (sets the run name cap_<tier>_r<repeat> and the training seed)
 #
 # --dry-run prints the settings and the jobs it would submit, and submits nothing.
@@ -86,9 +86,14 @@ case "$TIER" in
         fi ;;
     repair)
         # The team's LLM server writes every gene, as in control. Only a mutation of a trained
-        # parent scoring below 3,000 goes to Claude, with the parent's curves and frames.
-        export LLMGE_REPAIR_SPOOL="${LLMGE_REPAIR_SPOOL:-$(readlink -f ~/scratch)/multiaux/spool}"
-        export LLMGE_GENE_CAPTURE=1 LLMGE_MUTATION_EVIDENCE=vlm LLMGE_EVIDENCE_BELOW=3000 ;;
+        # parent scoring below 3,000 goes to an open-weight VLM (Gemma 3 27B, hosted on OpenRouter,
+        # one pinned provider), with the parent's learning curves (plot and numbers) and frames.
+        export LLMGE_REPAIR_API=openrouter LLMGE_REPAIR_MODEL="${LLMGE_REPAIR_MODEL:-google/gemma-3-27b-it}"
+        export LLMGE_REPAIR_PROVIDER="${LLMGE_REPAIR_PROVIDER:-deepinfra}"
+        export LLMGE_REPAIR_KEY_FILE="${LLMGE_REPAIR_KEY_FILE:-$HOME/.config/openrouter_key}"
+        export LLMGE_EVIDENCE_PARTS=default,table,plot,frames
+        export LLMGE_GENE_CAPTURE=1 LLMGE_MUTATION_EVIDENCE=vlm LLMGE_EVIDENCE_BELOW=3000
+        [ -r "$LLMGE_REPAIR_KEY_FILE" ] || { echo "repair tier: no readable key file $LLMGE_REPAIR_KEY_FILE" >&2; [ "$DRY" = 1 ] || exit 1; } ;;
 esac
 
 # Repeat: own run name and training seeds (repeat 1: seeds 0-2, repeat 2: 1000-1002, ...).
