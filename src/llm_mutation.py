@@ -48,6 +48,14 @@ MUTATION_FOCI = (
 FOCUS_SENTENCE = ("Focus of this mutation, drawn at random: {}. Make your change there, unless evidence shown "
                   "above about how this gene trains and moves points to a different cause of its limits; "
                   "without such evidence, stay with the focus.")
+#: LLMGE_REPAIR_FOCUS=0: the repair prompt asks for a diagnosis instead of naming a random
+#: focus (open models follow a named focus even when the evidence points elsewhere).
+DIRECT_SENTENCE = ("This gene trains far worse than the default configuration. Find the setting, or settings, "
+                   "most likely to cause the failure and change them; leave settings that are not the cause as "
+                   "they are. Use any evidence shown above.")
+#: LLMGE_REPAIR_SHOW_DEFAULT=1: the default XQC configuration (the seed gene) is shown for comparison.
+DEFAULT_BLOCK = ("For comparison, this is the unmodified default XQC configuration, which trains well (it scores "
+                 "about {score} at this budget):\n```python\n{code}\n```\n")
 GENE_RULES_PATH = "templates/Mujoco/XQC_ConstantRules_gene.txt"
 GENE_TEMPLATES = "templates/Mujoco/XQC/*.txt"
 
@@ -136,9 +144,20 @@ def evidence_repair(parts, input_filename, output_filename, top_p, temperature):
         first, _, rest = block.partition("\n")
         block = f"{first}\n{note}\n{rest}"
     code2llm = "\n\n".join(parts[chunk_of[name]].strip() for name in GENE_FUNCTIONS)
+    focus_text = FOCUS_SENTENCE.format(focus[1])
+    if os.getenv("LLMGE_REPAIR_FOCUS", "1").strip().lower() in ("0", "false", "no", "off"):
+        focus, focus_text = ("diagnose", "(none: diagnose)"), DIRECT_SENTENCE
+    if os.getenv("LLMGE_REPAIR_SHOW_DEFAULT", "0").strip().lower() in ("1", "true", "yes", "on"):
+        seed_parts = split_file(os.path.join(ROOT_DIR, "sota", "XQC", "llmge", "network.py"))
+        seed_code = "\n\n".join(src for part in seed_parts for name, src in _function_sources(part).items()
+                                 if name in GENE_FUNCTIONS)
+        level = mutation_evidence.DEFAULT_REFERENCE.get(evidence["request"].get("env"), {}).get(
+            evidence["request"]["timesteps"])
+        focus_text = DEFAULT_BLOCK.format(score=f"{level:,.0f}" if level else "the default level",
+                                          code=seed_code) + focus_text
     txt2llm = (template.replace("{}", code2llm, 1)
                .replace("<EVIDENCE>\n", block + "\n").replace("<EVIDENCE>", block + "\n")
-               .replace("<FOCUS>", FOCUS_SENTENCE.format(focus[1]))
+               .replace("<FOCUS>", focus_text)
                .replace("<TIMESTEPS>", f"{int(os.getenv('XQC_EVAL_TIMESTEPS', '100000')):,}")
                .replace("<NUM_SEEDS>", os.getenv("XQC_EVAL_SEEDS", "3"))
                .replace("<COST_CAP>", os.getenv("LLMGE_XQC_COST_CAP", "2"))
