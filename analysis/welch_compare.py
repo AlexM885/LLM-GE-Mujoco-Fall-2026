@@ -58,9 +58,17 @@ def welch(x_arm, x_base):
     m1, m2 = float(np.mean(x_arm)), float(np.mean(x_base))
     v1, v2 = float(np.var(x_arm, ddof=1)), float(np.var(x_base, ddof=1))
     se = math.sqrt(v1 / n1 + v2 / n2)
-    t = (m1 - m2) / se if se > 0 else float("nan")
-    df = (v1 / n1 + v2 / n2) ** 2 / ((v1 / n1) ** 2 / (n1 - 1) + (v2 / n2) ** 2 / (n2 - 1))
-    p = float(stats.t.sf(t, df))
+    if se > 0:
+        t = (m1 - m2) / se
+        df = (v1 / n1 + v2 / n2) ** 2 / ((v1 / n1) ** 2 / (n1 - 1) + (v2 / n2) ** 2 / (n2 - 1))
+        p = float(stats.t.sf(t, df))
+    else:
+        # Both arms constant (zero variance): the t-test is undefined. Equal means
+        # means no evidence of a difference (p = 1); unequal means are a perfect split.
+        df = float(n1 + n2 - 2)
+        d0 = m1 - m2
+        t = 0.0 if d0 == 0 else math.copysign(float("inf"), d0)
+        p = 1.0 if d0 <= 0 else 0.0
     tcrit = stats.t.ppf(0.975, df)
     pooled = math.sqrt((v1 + v2) / 2)
     return {"n_arm": n1, "n_base": n2, "mean_arm": m1, "mean_base": m2,
@@ -73,6 +81,10 @@ def welch(x_arm, x_base):
 def paired(x_arm, x_base):
     """Secondary: paired t on units present in both arms (same clips / same seeds)."""
     d = np.asarray(x_arm) - np.asarray(x_base)
+    if float(np.var(d)) == 0.0:   # identical differences: t-test undefined
+        return {"n_pairs": len(d), "mean_diff": float(d.mean()),
+                "t": 0.0 if d.mean() == 0 else math.copysign(float("inf"), d.mean()),
+                "p_one_tailed": 1.0 if d.mean() <= 0 else 0.0}
     r = stats.ttest_1samp(d, 0.0, alternative="greater")
     return {"n_pairs": len(d), "mean_diff": float(d.mean()), "t": float(r.statistic),
             "p_one_tailed": float(r.pvalue)}

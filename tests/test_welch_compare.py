@@ -61,3 +61,14 @@ def test_cli_runs(tmp_path, capsys, monkeypatch):
     wc.main()
     out = capsys.readouterr().out
     assert "| x |" in out and "Holm" in out
+
+
+def test_constant_arms_do_not_crash():
+    import numpy as np
+    import welch_compare as wc
+    r = wc.welch(np.full(10, 0.5), np.full(10, 0.5))
+    assert r["t"] == 0.0 and r["p_one_tailed"] == 1.0
+    r = wc.welch(np.full(10, 1.0), np.full(10, 0.5))
+    assert r["p_one_tailed"] == 0.0
+    p = wc.paired(np.full(10, 0.5), np.full(10, 0.5))
+    assert p["p_one_tailed"] == 1.0
