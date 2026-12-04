@@ -5,12 +5,10 @@
 #SBATCH -N 1
 #SBATCH -G 1
 #SBATCH --mem 80G
-
-echo "launching LLM Guided Evolution"
-hostname
-module load cuda
-export CUDA_VISIBLE_DEVICES=0
-
-export HF_HOME=
-
-uv run python run_improved.py test --global_path test/global_data --llm_model qwen25
+# Forward the original entry point to its subsystem folder.
+if [[ -n "${SLURM_JOB_ID:-}" ]]; then
+  REPO_DIR="${LLMGE_REPO_ROOT:-${SLURM_SUBMIT_DIR:?Submit from the repository root}}"
+else
+  REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
+exec bash "$REPO_DIR/scripts/cluster/icehammer_run.sh" "$@"

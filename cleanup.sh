@@ -1,8 +1,8 @@
-rm -rf slurm-*.out
-rm -rf 0
-rm -rf sota/ExquisiteNetV2/models/*
-rm -rf sota/ExquisiteNetV2/weight/*
-rm -rf sota/Point-Transformers/models/llmge_models/*
-rm -rf slurm-config/slurm_config.json
-rm -rf sota/Point-Transformers/results/*
-rm -rf sota/ExquisiteNetV2/results/*
+#!/bin/bash
+# Forward the original entry point to its subsystem folder.
+if [[ -n "${SLURM_JOB_ID:-}" ]]; then
+  REPO_DIR="${LLMGE_REPO_ROOT:-${SLURM_SUBMIT_DIR:?Submit from the repository root}}"
+else
+  REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
+exec bash "$REPO_DIR/scripts/maintenance/cleanup.sh" "$@"

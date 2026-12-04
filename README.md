@@ -1,3 +1,11 @@
+## Repository navigation
+
+See [the full file catalog](docs/FILE_CATALOG.md) for every file grouped by purpose and the [script guide](scripts/README.md) for launch commands.
+
+## Agentic islands
+
+See [the agentic island file map](docs/AGENTIC_ISLANDS.md) for code locations and [cluster launch instructions](scripts/islands/README.md).
+
 ## Guided Evolution:
 
 <p align="left">
