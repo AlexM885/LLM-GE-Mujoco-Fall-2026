@@ -126,3 +126,30 @@ Maverick changes about 3 settings and keeps half of the parent's own non-default
 children are the default). The tier therefore uses Maverick with plot + frame grids, no focus, and
 the default shown. Gemma 3 27B's endpoints on DeepInfra take no images; Maverick's provider takes at
 most 10 images per prompt, hence one 4x4 grid per filmed episode.
+
+## Which part of the evidence the open VLM uses (Dec 5)
+
+Same 40 repair prompts (no focus + default shown), Llama 4 Maverick, only the evidence changed;
+paired with "no evidence" on the same broken gene and draw (exact McNemar).
+
+| evidence | setting moved back | vs no evidence |
+|---|---|---|
+| none | 23/40 | |
+| plot + frame grids (the tier's setup) | 32/40 | p = 0.004 |
+| plot + **black** frame grids | 31/40 | p = 0.008 |
+| plot only | 28/40 | p = 0.18 |
+| frame grids only (no plot) | 27/40 | p = 0.22 |
+| curves as numbers, no image | 33/40 | p = 0.002 |
+
+Mistral Small 3.2 24B (open VLM, plot + frame grids): 20/40 with evidence against 25/40 without
+(p = 0.27).
+
+Reading: the repair works through the learning-curve information. Black frames do as well as real
+ones, and the curves as numbers do best, so the frames add nothing for an open model; this agrees
+with the perception probe (open VLMs answer the same on real, shuffled and black frames). The tier
+keeps plot + frames as launched; a numbers-only version would serve as well.
+
+Trained scores of these repairs (100k steps x 10 seeds) could not be obtained in time: the account's
+GPU and CPU jobs were not starting, and CPU training runs at about 9 s per step (a gene would take
+more than 200 h). The 28 child genes and a one-command submit script are packaged for another
+account (repair_check_bundle).
