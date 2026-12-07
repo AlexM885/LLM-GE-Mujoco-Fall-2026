@@ -20,6 +20,8 @@ module load cuda; module load uv
 # FFmpeg libraries for torchcodec (video decoding); gcc must be loaded first on PACE ICE
 module load gcc/12.3.0 ffmpeg/7.1-jm6ru4w || echo "WARNING: could not load ffmpeg module"
 export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1
+# transformers 5 otherwise tries to fetch speed-up kernels from the Hub, which fails offline
+export USE_HUB_KERNELS="${USE_HUB_KERNELS:-NO}"
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}"
 nvidia-smi -L || true
 # shellcheck disable=SC2086
