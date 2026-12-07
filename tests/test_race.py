@@ -26,6 +26,17 @@ def test_window_steps_and_speed():
         rc.window_speed(0, 1, n_frames=1)
 
 
+def test_render_plan_keeps_overlapping_windows():
+    starts = (0, 10, 20, 40, 60)           # these overlap in time
+    plan = rc.render_plan(starts, 16, 2)
+    got = {wi: sorted(k for lst in plan.values() for w, k in lst if w == wi) for wi in range(len(starts))}
+    assert all(v == list(range(16)) for v in got.values())      # every window gets all 16 frames
+    assert len(plan[20]) == 3                                   # windows 0, 10, 20 all render at step 20
+    for step, lst in plan.items():
+        for wi, k in lst:
+            assert step == starts[wi] + 2 * k
+
+
 def test_camera_math():
     import math
     d = rc.camera_distance(20.0, 640 / 192)

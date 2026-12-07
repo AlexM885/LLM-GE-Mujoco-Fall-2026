@@ -87,10 +87,7 @@ def rollout_windows(act_fn, env, reset_seed, starts, n_frames, stride, max_steps
     dt = float(env.unwrapped.dt)
     renderer = make_renderer(env, lane_w, lane_h)
     distance = rc.camera_distance(view_width_m, lane_w / lane_h)
-    plan = {}                                     # env step -> (window index, k)
-    for wi, s in enumerate(starts):
-        for k, step in enumerate(rc.window_steps(s, n_frames, stride)):
-            plan[step] = (wi, k)
+    plan = rc.render_plan(starts, n_frames, stride)   # env step -> [(window index, frame k), ...]
     wins = [{"start_step": int(s), "frames": [], "xs": [], "xvel": [], "center_x": None}
             for s in starts]
 
@@ -100,8 +97,7 @@ def rollout_windows(act_fn, env, reset_seed, starts, n_frames, stride, max_steps
         obs, reward, term, trunc, info = env.step(act_fn(obs))
         x = _xpos(env, info)
         x_all.append(x)
-        if step in plan:
-            wi, k = plan[step]
+        for wi, k in plan.get(step, ()):
             w = wins[wi]
             if k == 0:
                 w["center_x"] = rc.camera_center_x(x, view_width_m, start_frac)
@@ -204,6 +200,8 @@ def main():
     with open(out_dir / "windows.json", "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
     ok = [r for r in records if r["complete"]]
+    if len(ok) != len(records):
+        raise SystemExit(f"[race-pool] only {len(ok)}/{len(records)} windows complete (episode ended early?)")
     print(f"[race-pool] seed_index={args.seed_index}: {len(ok)}/{len(records)} windows; speeds m/s: "
           + " ".join(f"{r['speed']:.1f}{'' if r['onscreen'] else '(off-screen)'}" for r in ok),
           flush=True)

@@ -38,6 +38,18 @@ def window_steps(start: int, n_frames: int = 16, stride: int = 2) -> list[int]:
     return [start + k * stride for k in range(n_frames)]
 
 
+def render_plan(starts: Sequence[int], n_frames: int = 16, stride: int = 2) -> dict[int, list[tuple[int, int]]]:
+    """env step -> every (window index, frame index) that needs a render at that step.
+
+    Windows may overlap in time (e.g. starts 0, 10, 20 share steps); each overlapping
+    window still gets its own render because each has its own fixed camera."""
+    plan: dict[int, list[tuple[int, int]]] = {}
+    for wi, s in enumerate(starts):
+        for k, step in enumerate(window_steps(s, n_frames, stride)):
+            plan.setdefault(step, []).append((wi, k))
+    return plan
+
+
 def window_speed(x_first: float, x_last: float, n_frames: int = 16, stride: int = 2,
                  dt: float = 0.05) -> float:
     """Mean forward speed (m/s) between the first and the last frame of a window."""
