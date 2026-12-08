@@ -6,7 +6,7 @@
 set -euo pipefail
 : "${VLM_PILOT_ROOT:?}"; : "${HF_HOME:?}"
 PAIRS="${PAIRS:-$VLM_PILOT_ROOT/race_pairs}"; RESULTS="${RESULTS:-$VLM_PILOT_ROOT/race_results}"
-ARMS="${ARMS:-gemma3_4f gemma3_16f gemma4_16f gemma4_video cosmos_video molmo2o_video llava_video smolvlm2_video}"
+ARMS="${ARMS:-gemma3_8f gemma3_16f gemma4_16f gemma4_video cosmos_video molmo2o_video llava_video smolvlm2_video}"
 [ -f "$PAIRS/pairs.json" ] || { echo "missing $PAIRS/pairs.json (run build_race_pairs.py first)" >&2; exit 1; }
 for arm in $ARMS; do
   case "$arm" in cosmos_video) T=6:00:00 ;; *) T=2:00:00 ;; esac

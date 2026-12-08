@@ -11,7 +11,7 @@ no human labelling is needed.
     query       one pair in one lane order (each pair is asked in both orders)
 
 Everything that can go wrong silently (camera maths, speed, pair choice, lane order,
-answer parsing, the 4-frame subset) lives here so it can be unit tested on a laptop.
+answer parsing, the evenly spaced frame subset) lives here so it can be unit tested on a laptop.
 """
 from __future__ import annotations
 

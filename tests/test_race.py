@@ -56,6 +56,7 @@ def test_pipeline_subset_matches_vlm_aux_reward():
     assert "frame_files[int(i * step)]" in src
     f = [f"f{i}" for i in range(16)]
     assert rc.pipeline_subset(f, 4) == ["f0", "f4", "f8", "f12"]
+    assert rc.pipeline_subset(f, 8) == [f"f{i}" for i in range(0, 16, 2)]   # the live default
     assert rc.pipeline_subset(f, 16) == f
     assert rc.pipeline_subset(f[:3], 4) == f[:3]
 
@@ -163,14 +164,14 @@ def test_end_to_end_mock(tmp_path):
     assert len(q) == 4 * 6 * 2 and len(q[0]["frames"]) == 16
     import imageio.v2 as imageio
     assert imageio.imread(os.path.join(pairs, q[0]["frames"][0])).shape == (24 + 4 + 24, 64, 3)
-    for arm in ("gemma3_4f", "gemma3_16f", "gemma4_16f"):
+    for arm in ("gemma3_8f", "gemma3_16f", "gemma4_16f"):
         run(["scripts/video_vlm/race_probe.py", "--queries", pairs, "--arm", arm, "--mock",
              "--out-dir", os.path.join(res, arm)])
-    rows = [json.loads(x) for x in open(os.path.join(res, "gemma3_4f", "rows.jsonl"))]
-    assert rows[0]["n_frames_sent"] == 4
+    rows = [json.loads(x) for x in open(os.path.join(res, "gemma3_8f", "rows.jsonl"))]
+    assert rows[0]["n_frames_sent"] == 8
     assert json.loads(open(os.path.join(res, "gemma3_16f", "rows.jsonl")).readline())["n_frames_sent"] == 16
     out = run(["analysis/race_stats.py", "--results-root", res])
-    assert "A. vs the 4-frame baseline" in out and "B. vs the 16-image baseline" in out
+    assert "A. vs the current-pipeline baseline (8 frames)" in out and "B. vs the 16-image baseline" in out
     assert "Chance gate" in out
 
 

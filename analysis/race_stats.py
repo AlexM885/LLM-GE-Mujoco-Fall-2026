@@ -5,7 +5,7 @@ Unit = one policy (its accuracy over all of its queries); every arm answered the
 same queries, so there are N matched units per arm.
 
 Two families of one-tailed Welch tests (H0: arm <= baseline, H1: arm > baseline):
-    A  every other arm vs  the 4-frame baseline        (is perception above what we use now?)
+    A  every other arm vs  the current-pipeline baseline (8 frames) (is perception above what we use now?)
     B  every non-baseline arm vs the 16-image baseline (is it better than simply giving
                                                        the same model all the frames?)
 Holm is applied WITHIN each family. Each row reports the raw one-tailed p, the Holm p,
@@ -34,8 +34,8 @@ from scipy import stats
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import welch_compare as wc  # noqa: E402
 
-BASE_4F, BASE_16F = "gemma3_4f", "gemma3_16f"
-ARM_ORDER = ["gemma3_4f", "gemma3_16f", "gemma4_16f", "gemma4_video", "cosmos_video",
+BASE_8F, BASE_16F = "gemma3_8f", "gemma3_16f"
+ARM_ORDER = ["gemma3_8f", "gemma3_16f", "gemma4_16f", "gemma4_video", "cosmos_video",
              "molmo2o_video", "llava_video", "smolvlm2_video"]
 
 
@@ -124,17 +124,17 @@ def main():
     a = ap.parse_args()
 
     arms = load_arms(a.results_root)
-    for need in (BASE_4F, BASE_16F):
+    for need in (BASE_8F, BASE_16F):
         if need not in arms:
             raise SystemExit(f"missing baseline results: {a.results_root}/{need}/scores.csv")
     vecs, units = aligned(arms)
     names = [n for n in ARM_ORDER if n in vecs]
     lines = ["# Race probe statistics", "",
              f"arms: {', '.join(names)}  |  matched units (policies): {len(units)}  |  alpha={a.alpha}", ""]
-    lines += table("A. vs the 4-frame baseline", BASE_4F,
-                   family(vecs, BASE_4F, [n for n in names if n != BASE_4F], a.alpha))
+    lines += table("A. vs the current-pipeline baseline (8 frames)", BASE_8F,
+                   family(vecs, BASE_8F, [n for n in names if n != BASE_8F], a.alpha))
     lines += table("B. vs the 16-image baseline", BASE_16F,
-                   family(vecs, BASE_16F, [n for n in names if n not in (BASE_4F, BASE_16F)], a.alpha))
+                   family(vecs, BASE_16F, [n for n in names if n not in (BASE_8F, BASE_16F)], a.alpha))
     lines += ["### Chance gate (does the arm beat guessing?)", "",
               "| arm | mean acc | p (policy-level t vs 0.5) | correct / queries | p (binomial) |",
               "|---|---|---|---|---|"]

@@ -7,7 +7,8 @@ Runs ONE arm over the queries written by build_race_pairs.py and writes
     summary.json   overall accuracy, accuracy by gap bin, parse failures
 
 Arms (the packaging is the point of the comparison):
-    gemma3_4f      Gemma 3 12B, the current pipeline's packaging, 4 evenly spaced images
+    gemma3_8f      Gemma 3 12B, the pipeline exactly as it runs today: 8 evenly spaced images
+                   (vlm_aux_reward.py default --max-frames-per-parent 8, legacy HFObserver)
     gemma3_16f     Gemma 3 12B, all 16 images
     gemma4_16f     Gemma 4 E4B, all 16 images
     gemma4_video   Gemma 4 E4B, the 16 frames as one video
@@ -29,7 +30,7 @@ sys.path.insert(0, os.path.join(REPO, "src"))
 import race_clips as rc  # noqa: E402
 
 ARMS = {
-    "gemma3_4f": {"model_id": "google/gemma-3-12b-it", "mode": "images", "n_frames": 4},
+    "gemma3_8f": {"model_id": "google/gemma-3-12b-it", "mode": "images", "n_frames": 8},
     "gemma3_16f": {"model_id": "google/gemma-3-12b-it", "mode": "images", "n_frames": 16},
     "gemma4_16f": {"model_id": "google/gemma-4-E4B-it", "mode": "images", "n_frames": 16},
     "gemma4_video": {"model_id": "google/gemma-4-E4B-it", "mode": "video", "n_frames": 16},
