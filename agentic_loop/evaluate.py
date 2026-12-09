@@ -319,6 +319,8 @@ def evaluate_gene(
                 }
             if not out_json.exists():
                 job_id = _first_job_id(out)
+                if job_id:
+                    subprocess.run(["scancel", job_id], check=False)
                 return {
                     "valid": False,
                     "stage": "slurm",
