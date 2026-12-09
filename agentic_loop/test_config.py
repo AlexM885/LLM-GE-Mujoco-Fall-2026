@@ -25,7 +25,7 @@ class ConfigTests(unittest.TestCase):
     def test_base_config_loads_and_is_read_only(self):
         config = load_config()
         self.assertEqual(config.islands.count, 3)
-        self.assertEqual(config.genome.algo, "xqc")
+        self.assertEqual(config.genome.algo, "td3")
         self.assertEqual(config.evaluation.environment, "Walker2d-v5")
         self.assertTrue(config.objectives.minimize_param_count)
         with self.assertRaises((AttributeError, TypeError)):
@@ -64,6 +64,11 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(td3_cfg.genome.algo, "td3")
         self.assertEqual(td3_cfg.evaluation.timesteps, 500000)
         self.assertEqual(td3_cfg.evaluation.num_seeds, 1)
+
+        xqc_cfg = load_config(condition="xqc")
+        self.assertEqual(xqc_cfg.genome.algo, "xqc")
+        self.assertEqual(xqc_cfg.evaluation.timesteps, 100000)
+        self.assertEqual(xqc_cfg.evaluation.num_seeds, 3)
 
         cheetah_cfg = load_config(condition="halfcheetah")
         self.assertEqual(cheetah_cfg.evaluation.environment, "HalfCheetah-v4")

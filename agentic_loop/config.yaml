@@ -36,7 +36,7 @@ llm:
   crossover_instruction: "Combine the strongest architectural and hyperparameter traits of both parents into one valid, parameter-efficient neural network gene."
 
 genome:
-  algo: xqc # "xqc" (sota/XQC JAX seed, default) or "td3" (sota/MujocoRL SB3 TD3 seed).
+  algo: td3 # "td3" (sota/MujocoRL SB3 TD3 seed, default) or "xqc" (sota/XQC JAX seed).
   seed_network_xqc: sota/XQC/llmge/network.py # XQC seed genome path, relative to repo root.
   seed_network_td3: sota/MujocoRL/network.py # TD3 seed genome path, relative to repo root.
   xqc_rules_file: templates/Mujoco/XQC_ConstantRules.txt # Compliance rules for XQC genes.
@@ -100,8 +100,8 @@ migration:
 evaluation:
   mode: slurm # "slurm" (sbatch --wait on GPU), "local" (subprocess), or "mock" (offline).
   environment: Walker2d-v5 # Walker2d-v5 (bipedal) or HalfCheetah-v4.
-  timesteps: 100000 # Training env steps per seed (100k for XQC, 500k for TD3).
-  num_seeds: 3 # Training seeds averaged per gene (3 for XQC, 1 for TD3).
+  timesteps: 500000 # Training env steps per seed (500k for TD3, 100k for XQC).
+  num_seeds: 1 # Training seeds averaged per gene (1 for TD3, 3 for XQC).
   eval_episodes: 10 # Deterministic rollout episodes after training.
   eval_max_steps: 1000 # Max steps per evaluation rollout.
   eval_seed: 1000 # Base evaluation seed for TD3.
@@ -112,7 +112,7 @@ evaluation:
   slurm_eval_script_xqc: scripts/mesb/xqc_gene.sbatch
   slurm_eval_script_td3: scripts/mesb/td3_gene.sbatch
   slurm_eval_flags: "" # Extra sbatch flags for gene jobs (e.g. "--exclude=...").
-  timeout_seconds: 5400 # Wall-clock timeout per gene evaluation (seconds).
+  timeout_seconds: 21600 # Wall-clock timeout per gene evaluation (seconds; 6h for TD3, 1.5h for XQC).
   max_concurrent_evals: 4 # Concurrent gene evaluations per batch (sbatch --wait threads).
 
 objectives:
@@ -157,7 +157,14 @@ experiments:
   walker2d: # Evaluate on bipedal Walker2d-v5.
     evaluation:
       environment: Walker2d-v5
-  td3: # Use sota/MujocoRL TD3 seed instead of XQC.
+  xqc: # Use sota/XQC JAX seed instead of TD3.
+    genome:
+      algo: xqc
+    evaluation:
+      timesteps: 100000
+      num_seeds: 3
+      timeout_seconds: 5400
+  td3: # Use sota/MujocoRL TD3 seed (also the default).
     genome:
       algo: td3
     evaluation:

@@ -11,7 +11,7 @@ from agentic_loop.validate import extract_gene_code, validate_gene
 class EvolutionLogicTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.xqc_config = load_config()
+        cls.xqc_config = load_config(condition="xqc")
         cls.td3_config = load_config(condition="td3")
         cls.island = dataclasses.asdict(cls.xqc_config.active_islands[0])
 
@@ -59,7 +59,7 @@ class EvolutionLogicTests(unittest.TestCase):
         self.assertIn("n_critics", res.error)
 
     def test_param_cap_rejects_oversized_actor(self):
-        cap_cfg = load_config(condition="low_param_cap")
+        cap_cfg = load_config(condition="low_param_cap", overrides={"genome": {"algo": "xqc"}})
         seed_src = cap_cfg.seed_network_path.read_text(encoding="utf-8")
         # Default XQC actor [256, 256, 256, 256] is ~204k params > 150k cap
         res = validate_gene(seed_src, cap_cfg)

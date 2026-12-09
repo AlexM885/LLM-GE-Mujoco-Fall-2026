@@ -71,6 +71,7 @@ class AgenticRepairTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             overrides = {
                 "paths": {"results_directory": str(Path(tmpdir) / "runs")},
+                "genome": {"algo": "xqc"},
                 "evaluation": {"mode": "mock"},
                 "evolution": {"generations": 1, "candidates_per_cycle": 1},
                 "islands": {"count": 1},

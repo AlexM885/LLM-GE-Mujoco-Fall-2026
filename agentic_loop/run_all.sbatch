@@ -83,14 +83,14 @@ repaired = [c for c in valid if c.get("repaired")]
 best = max(valid, key=lambda c: c["fitness"]["mean_reward"], default=None)
 cheapest = min(valid, key=lambda c: (c["fitness"]["param_count"] or 10**12, -(c["fitness"]["mean_reward"] or 0)), default=None)
 lines = [
-    f"condition={data.get(\"condition\")} algo={data.get(\"algo\")} env={data.get(\"environment\")}",
-    f"completed={data.get(\"completed\")}",
+    f"condition={data.get('condition')} algo={data.get('algo')} env={data.get('environment')}",
+    f"completed={data.get('completed')}",
     f"total_candidates={len(cands)} valid={len(valid)} repaired={len(repaired)} invalid={len(cands)-len(valid)}",
 ]
 if best:
-    lines.append(f"best_reward={best[\"candidate_id\"]} reward={best[\"fitness\"][\"mean_reward\"]} params={best[\"fitness\"][\"param_count\"]}")
+    lines.append(f"best_reward={best['candidate_id']} reward={best['fitness']['mean_reward']} params={best['fitness']['param_count']}")
 if cheapest:
-    lines.append(f"lowest_param={cheapest[\"candidate_id\"]} params={cheapest[\"fitness\"][\"param_count\"]} reward={cheapest[\"fitness\"][\"mean_reward\"]}")
+    lines.append(f"lowest_param={cheapest['candidate_id']} params={cheapest['fitness']['param_count']} reward={cheapest['fitness']['mean_reward']}")
 summary = "\n".join(lines) + "\n"
 (run_dir / "summary.txt").write_text(summary)
 print(summary)
