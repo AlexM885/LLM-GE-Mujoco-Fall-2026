@@ -1,0 +1,178 @@
+# Single source of truth for the agentic-loop neural network experiment.
+# Supports XQC (JAX, sota/XQC) and TD3 (SB3, sota/MujocoRL) policies on MuJoCo
+# locomotion tasks (Walker2d-v5 bipedal walking and HalfCheetah-v4).
+paths:
+  repo_root: .. # Repository root, relative to this config file.
+  results_directory: agentic_loop/runs # Run folders, relative to repository root.
+  run_directory: "" # Optional exact run folder override (logs, results, checkpoints, slurm_logs).
+  scratch_directory: /tmp/agentic_loop # Temporary files for validation.
+  hostname_file: hostname.log # Local LLM server hostname file, relative to root.
+  resume_directory: "" # Optional existing run folder to resume; blank creates a new run.
+
+llm:
+  backend: local_server # local_server or mock; mock makes no network requests.
+  server_host: "" # Blank reads hostname_file at the start of each connection attempt.
+  server_port: 8169 # TCP port used by server.sh (port number).
+  generate_endpoint: /generate # Existing server POST endpoint path.
+  health_endpoint: / # Existing server GET health endpoint path.
+  request_timeout_seconds: 300 # Per HTTP request timeout (seconds).
+  retries: 3 # Additional generation requests after the first failure.
+  retry_backoff_seconds: 10 # Delay between generation retries (seconds).
+  max_concurrent_requests: 1 # Client-side simultaneous requests (requests).
+  health_retry_seconds: 300 # Maximum wait for a server health response (seconds).
+  health_request_timeout_seconds: 10 # Per health endpoint request timeout (seconds).
+  health_check_interval_seconds: 10 # Delay between health checks (seconds).
+  recovery_attempts: 3 # Server recovery cycles allowed during a run (attempts).
+  available_models:
+    - llama3.3 # Alias for the single model loaded by server.py's MODEL_PATH.
+  default_model: llama3.3 # Model alias sent by island configs (server selects one model).
+  default_temperature: 0.2 # Sampling temperature (unitless).
+  default_top_p: 0.15 # Nucleus sampling probability (0 to 1).
+  max_new_tokens: 1648 # Maximum generated tokens per candidate (matches server.py).
+  chars_per_token_estimate: 4 # Approximate characters per token for cost logs.
+  max_static_repairs: 4 # Max LLM repair turns for syntax/schema/compliance failures before discarding.
+  max_runtime_repairs: 1 # Max LLM repair turns if training/evaluation fails at runtime.
+  mutation_instruction: "Mutate the parent neural network gene to improve MuJoCo reward/speed while keeping actor parameter count low."
+  crossover_instruction: "Combine the strongest architectural and hyperparameter traits of both parents into one valid, parameter-efficient neural network gene."
+
+genome:
+  algo: xqc # "xqc" (sota/XQC JAX seed, default) or "td3" (sota/MujocoRL SB3 TD3 seed).
+  seed_network_xqc: sota/XQC/llmge/network.py # XQC seed genome path, relative to repo root.
+  seed_network_td3: sota/MujocoRL/network.py # TD3 seed genome path, relative to repo root.
+  xqc_rules_file: templates/Mujoco/XQC_ConstantRules.txt # Compliance rules for XQC genes.
+  td3_rules_file: templates/Mujoco/ConstantRules.txt # Compliance rules for TD3 genes.
+  mock_xqc_files:
+    - agentic_loop/mock_genes/xqc_compact.py.txt
+    - agentic_loop/mock_genes/xqc_skip.py.txt
+  mock_td3_files:
+    - agentic_loop/mock_genes/td3_compact.py.txt
+  max_actor_params: 0 # Optional hard cap on actor parameter count (0 disables).
+  max_xqc_relative_cost: 2.0 # Optional cap on XQC training cost relative to seed (0 disables).
+
+islands:
+  count: 3 # Number of active islands (use condition 'single_island' for 1 island).
+  definitions:
+    - id: steady # Conservative refinement island.
+      strategy_prompt_file: agentic_loop/prompts/steady.txt
+      model: llama3.3
+      temperature: 0.2
+      population_min: 4
+      population_max: 8
+      population_size: 6
+      token_allowance: 250000
+      eval_step_allowance: 25000000
+    - id: efficient # Low-parameter efficiency island.
+      strategy_prompt_file: agentic_loop/prompts/efficient.txt
+      model: llama3.3
+      temperature: 0.4
+      population_min: 4
+      population_max: 8
+      population_size: 6
+      token_allowance: 250000
+      eval_step_allowance: 25000000
+    - id: explorer # High-diversity exploration island.
+      strategy_prompt_file: agentic_loop/prompts/explorer.txt
+      model: llama3.3
+      temperature: 0.7
+      population_min: 4
+      population_max: 8
+      population_size: 6
+      token_allowance: 250000
+      eval_step_allowance: 25000000
+
+evolution:
+  generations: 5 # Number of evolution generations.
+  candidates_per_cycle: 4 # New candidate proposals per island per generation.
+  elite_fraction: 0.25 # Fraction of population retained via Pareto fronts (0 to 1).
+  crossover_probability: 0.35 # Chance to select two parents for crossover (0 to 1).
+  random_seed_list: [11, 23, 37] # Reproducible island RNG seeds.
+  memory_enabled: true # Include migrated candidates in parent/inspiration pool.
+  code_character_limit: 20000 # Maximum generated gene source length (characters).
+
+migration:
+  enabled: true # Enable inter-island migration.
+  schedule_fractions: [0.5] # Generation fractions at which migration occurs (0 to 1].
+  number_migrating: 1 # Maximum migrants selected from each source island.
+  selection_rule: pareto_front_1 # pareto_front_1 or pareto_front_2.
+  show_migrants_as: parents_and_inspiration # parents_and_inspiration or inspiration_only.
+  max_inspiration_code_characters: 2000 # Maximum code excerpt in an LLM prompt (characters).
+
+evaluation:
+  mode: slurm # "slurm" (sbatch --wait on GPU), "local" (subprocess), or "mock" (offline).
+  environment: Walker2d-v5 # Walker2d-v5 (bipedal) or HalfCheetah-v4.
+  timesteps: 100000 # Training env steps per seed (100k for XQC, 500k for TD3).
+  num_seeds: 3 # Training seeds averaged per gene (3 for XQC, 1 for TD3).
+  eval_episodes: 10 # Deterministic rollout episodes after training.
+  eval_max_steps: 1000 # Max steps per evaluation rollout.
+  eval_seed: 1000 # Base evaluation seed for TD3.
+  xqc_seed: 0 # Base training seed for XQC.
+  xqc_eval_interval: 25000 # Eval curve logging interval for XQC.
+  device: cuda # "cuda" or "cpu" (passed to train_gene.py for TD3).
+  python_cmd: "" # Optional custom python command for local mode; empty uses repo defaults.
+  slurm_eval_script_xqc: scripts/mesb/xqc_gene.sbatch
+  slurm_eval_script_td3: scripts/mesb/td3_gene.sbatch
+  slurm_eval_flags: "" # Extra sbatch flags for gene jobs (e.g. "--exclude=...").
+  timeout_seconds: 5400 # Wall-clock timeout per gene evaluation (seconds).
+  max_concurrent_evals: 4 # Concurrent gene evaluations per batch (sbatch --wait threads).
+
+objectives:
+  primary_fitness: mean_reward # Metric to maximize: mean_reward, mean_distance, or mean_return_forward.
+  minimize_param_count: true # Pareto rank (maximize primary_fitness, minimize param_count).
+  per_island_budget_server_seconds: 7200 # Maximum accumulated LLM server time (seconds).
+  per_island_budget_wall_seconds: 21600 # Maximum active island wall time (seconds).
+
+slurm:
+  partition: ice-cpu # Controller partition (empty omits --partition).
+  cpu_features: "" # Optional controller constraint (empty omits --constraint).
+  qos: "" # Optional QoS (empty omits --qos).
+  nodes: 1
+  tasks: 1
+  cpus_per_task: 4
+  memory: 16G
+  time_limit: "08:00:00"
+  probe_time_limit: "00:05:00"
+  probe_wait_seconds: 1800
+  probe_poll_interval_seconds: 10
+  array_task_count: 1
+  array_concurrency_limit: 3
+  job_name: agentic-loop
+  output_directory: run_job_outputs/agentic_loop
+
+reporting:
+  plot_title: Agentic Island MuJoCo Evolution
+  plot_x_label: Generation
+  plot_y_label: Mean reward
+  plot_width_inches: 10
+  plot_height_inches: 5
+  plot_dpi: 150
+  plot_grid_alpha: 0.25
+
+experiments:
+  single_island: # Single agentic island (uses the first island definition).
+    islands:
+      count: 1
+  halfcheetah: # Evaluate on HalfCheetah-v4 instead of Walker2d-v5.
+    evaluation:
+      environment: HalfCheetah-v4
+  walker2d: # Evaluate on bipedal Walker2d-v5.
+    evaluation:
+      environment: Walker2d-v5
+  td3: # Use sota/MujocoRL TD3 seed instead of XQC.
+    genome:
+      algo: td3
+    evaluation:
+      timesteps: 500000
+      num_seeds: 1
+      timeout_seconds: 21600
+  low_param_cap: # Enforce compact actor networks (<= 150k params) via the repair loop.
+    genome:
+      max_actor_params: 150000
+  isolated_islands:
+    migration:
+      enabled: false
+  without_memory:
+    evolution:
+      memory_enabled: false
+  reward_only: # Rank strictly by reward without minimizing param_count.
+    objectives:
+      minimize_param_count: false

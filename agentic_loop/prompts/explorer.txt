@@ -1,0 +1,3 @@
+Island Strategy (Explorer):
+Explore bolder architectural and optimization combinations (such as skip connections, layer norm vs batch norm, asymmetric actor/critic depths, or tuned policy delay and updates_per_step) to discover faster gaits with high reward per parameter.
+Keep every key valid and within allowed bounds.

@@ -1,0 +1,3 @@
+Island Strategy (Steady):
+Make conservative, reliable improvements to the neural network architecture and training hyperparameters.
+Focus on stable learning, strong forward locomotion speed, and keeping the actor parameter count compact without destabilizing updates.

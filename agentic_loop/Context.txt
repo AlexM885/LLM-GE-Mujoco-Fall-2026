@@ -1,0 +1,11 @@
+Context for next time
+Updated implementation under agentic_loop/:
+- Replaced the disconnected act(obs, params) linear controller + unshare --net evaluator with real MuJoCo neural-network gene evolution aligned with sota/XQC (default) and sota/MujocoRL (TD3).
+- Default environment is Walker2d-v5 (bipedal locomotion), with HalfCheetah-v4, td3, single_island, low_param_cap, and reward_only conditions in agentic_loop/config.yaml.
+- Implemented the multi-turn agentic compliance & repair loop (validate.py + run.py):
+  1. Static repair loop (max_static_repairs) feeds code extraction, syntax, forbidden patterns, XQC/TD3 schema & range errors, and optional max_actor_params / max_xqc_relative_cost failures back to the LLM instead of discarding.
+  2. Concurrent evaluation (evaluate.py) uses Slurm sbatch --wait (native completion notification, zero polling) via scripts/mesb/xqc_gene.sbatch or td3_gene.sbatch, or local/mock modes.
+  3. Runtime repair loop (max_runtime_repairs) feeds runtime training/eval errors and log tails back to the LLM and re-evaluates.
+- Pareto selection optimizes (maximize mean_reward, minimize param_count).
+- Fixed Slurm config/scripts: removed invalid cpu-large / coe-ice defaults that caused sinfo/QoS probe failure, switched launch.sh connectivity probe to sbatch --wait, and supported .venv / uv / python3 fallback.
+- Verified with unittest suite (test_config.py, test_logic.py, test_agentic_repair.py).

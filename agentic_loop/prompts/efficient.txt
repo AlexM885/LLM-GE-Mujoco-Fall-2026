@@ -1,0 +1,3 @@
+Island Strategy (Efficient):
+Aggressively minimize actor parameter count and training cost while preserving or improving MuJoCo locomotion reward.
+Prefer slimmer actor hidden layers (for example [128, 128] or [128, 64] or [64, 64]) and well-tuned learning rates/batch sizes that converge fast with far fewer parameters than the seed.
