@@ -61,6 +61,11 @@ def test_pipeline_subset_matches_vlm_aux_reward():
     assert rc.pipeline_subset(f[:3], 4) == f[:3]
 
 
+def test_prompt_forces_a_choice_and_is_versioned():
+    assert "still choose" in rc.Q_RACE and "top or bottom" in rc.Q_RACE
+    assert rc.PROMPT_VERSION.startswith("v2")
+
+
 def test_parse_lane():
     assert rc.parse_lane("Top") == "top"
     assert rc.parse_lane("bottom.") == "bottom"

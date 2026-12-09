@@ -52,7 +52,7 @@ class MockObserver:
 
 
 def summarize(tag, rows):
-    s = {"model": tag, "n_queries": len(rows),
+    s = {"model": tag, "prompt_version": rc.PROMPT_VERSION, "n_queries": len(rows),
          "parse_failures": sum(r["parse_failed"] for r in rows),
          "overall_acc": sum(r["correct"] for r in rows) / max(1, len(rows)),
          "answered_top_share": sum(r["pred"] == "top" for r in rows) / max(1, len(rows))}

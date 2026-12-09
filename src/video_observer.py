@@ -272,7 +272,11 @@ class VideoObserver:
         else:
             out = self._generate_chat(system_prompt, user_text, frames)
         if out and (self.reasoning or "<think>" in out or "</think>" in out):
+            raw_out = out
             out = strip_reasoning(out)
+            if not out:   # all thinking, no answer: usually the token budget ran out mid-thought
+                print(f"[VideoObserver][debug] empty after strip_reasoning; raw_len={len(raw_out)} "
+                      f"tail={raw_out[-160:]!r}", flush=True)
         return out
 
     # ----- model loading --------------------------------------------------- #

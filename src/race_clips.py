@@ -27,9 +27,13 @@ from typing import Iterable, Sequence
 DEFAULT_STARTS = (0, 10, 20, 40, 60, 100, 200, 300, 400, 500, 600, 700, 800, 900)
 
 SYSTEM = "You are a careful visual observer. Answer with exactly one word."
+# v1 let models answer "equal"; Gemma 4 did so for ~all clips, which says "cannot tell" but
+# is not scoreable. v2 forces a choice, the same for every arm.
+PROMPT_VERSION = "v2-forced-choice"
 Q_RACE = ("Two simulated robots are shown, one in the top lane and one in the bottom lane. "
           "Both robots start at the same position and run from left to right. "
-          "Which robot is moving forward faster? Answer with exactly one word: top or bottom.")
+          "Which robot is moving forward faster? If they look similar, still choose the one "
+          "that looks slightly faster. Answer with exactly one word: top or bottom.")
 
 
 # ---- windows ---------------------------------------------------------------- #
