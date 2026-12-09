@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "gene_id": "steady-g000-c000004",
+  "status": "failed",
+  "error": "train_xqc.py exited 1",
+  "stage": "train",
+  "train_time_sec": 6.157807111740112,
+  "generation": 0,
+  "seed": 0,
+  "algorithm": "XQC",
+  "gene_file": "/home/hice1/amishra447/scratch/LLM-GE-Mujoco-Fall-2026/agentic_loop/runs/single_island/my_walker_run_v2/genes/steady-g000-c000004.py",
+  "log_file": "/home/hice1/amishra447/scratch/LLM-GE-Mujoco-Fall-2026/agentic_loop/runs/single_island/my_walker_run_v2/models/steady-g000-c000004/train.log",
+  "log_tail": "Traceback (most recent call last):\n  File \"/storage/ice1/8/1/amishra447/LLM-GE-Mujoco-Fall-2026/sota/XQC/train_xqc.py\", line 35, in <module>\n    import conf.register_envs  # noqa: F401, registers the env config group\n    ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/storage/ice1/8/1/amishra447/LLM-GE-Mujoco-Fall-2026/sota/XQC/conf/register_envs.py\", line 5, in <module>\n    from xqc.envs.envs import resolve_env_benchmark\n  File \"/storage/ice1/8/1/amishra447/LLM-GE-Mujoco-Fall-2026/sota/XQC/xqc/envs/__init__.py\", line 1, in <module>\n    from xqc.envs.envs import ParallelEnv\n  File \"/storage/ice1/8/1/amishra447/LLM-GE-Mujoco-Fall-2026/sota/XQC/xqc/envs/envs.py\", line 5, in <module>\n    import gymnasium as gym\nModuleNotFoundError: No module named 'gymnasium'\n"
+}

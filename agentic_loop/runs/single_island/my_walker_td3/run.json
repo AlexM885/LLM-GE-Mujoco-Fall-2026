@@ -1,0 +1,1005 @@
+{
+  "condition": "single_island",
+  "algo": "xqc",
+  "environment": "Walker2d-v5",
+  "git_commit": "75c59d3f744fe03b7c85b2a00574906f53f07c5e",
+  "candidates": [
+    {
+      "candidate_id": "steady-g000-c000001",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 0,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 6254,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2099,
+        "prompt_tokens_estimate": 1709,
+        "completion_tokens_estimate": 390,
+        "token_count_is_estimated": true,
+        "server_seconds": 54.0,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 4394.502017469611
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm_timeout",
+          "error": "Slurm job 7651208 exceeded 5400s."
+        }
+      ],
+      "error": "Slurm job 7652587 exited (0) without result JSON: sbatch: error: Job 7652587 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[256, 256],\n        hidden_dims_actor=[64, 64],\n        n_critics=2,\n        use_batch_norm=True,\n        use_weight_norm=True,\n        use_layer_norm=False,\n        pre_activation_bn=True,\n        normalize_last_layer=True,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g000-c000002",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 0,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 6254,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2099,
+        "prompt_tokens_estimate": 1709,
+        "completion_tokens_estimate": 390,
+        "token_count_is_estimated": true,
+        "server_seconds": 34.25,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 1002.1541446712799
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm_timeout",
+          "error": "Slurm job 7651210 exceeded 5400s."
+        }
+      ],
+      "error": "Slurm job 7653778 exited (0) without result JSON: sbatch: error: Job 7653778 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[256, 256],\n        hidden_dims_actor=[64, 64],\n        n_critics=2,\n        use_batch_norm=True,\n        use_weight_norm=True,\n        use_layer_norm=False,\n        pre_activation_bn=True,\n        normalize_last_layer=True,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g000-c000003",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 0,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 20910,
+        "relative_cost": 0.5
+      },
+      "cost": {
+        "tokens": 7282,
+        "prompt_tokens_estimate": 3270,
+        "completion_tokens_estimate": 4012,
+        "token_count_is_estimated": true,
+        "server_seconds": 237.03,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 10.107244359795004
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 3,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm_timeout",
+          "error": "Slurm job 7651209 exceeded 5400s."
+        },
+        {
+          "phase": "static",
+          "attempt": 0,
+          "stage": "syntax",
+          "error": "SyntaxError on line 1: invalid syntax."
+        },
+        {
+          "phase": "static",
+          "attempt": 1,
+          "stage": "syntax",
+          "error": "SyntaxError on line 1: invalid syntax."
+        }
+      ],
+      "error": "Slurm job 7654039 exited (0) without result JSON: sbatch: error: Job 7654039 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[256, 256],\n        hidden_dims_actor=[128, 128],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=True,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-6,\n        tau=0.005,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.01,\n        batch_size=256,\n        updates_per_step=1,\n    )"
+    },
+    {
+      "candidate_id": "steady-g000-c000004",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 0,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 6254,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2099,
+        "prompt_tokens_estimate": 1709,
+        "completion_tokens_estimate": 390,
+        "token_count_is_estimated": true,
+        "server_seconds": 21.78,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 42.03861032007262
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm_timeout",
+          "error": "Slurm job 7651211 exceeded 5400s."
+        }
+      ],
+      "error": "Slurm job 7654044 exited (0) without result JSON: sbatch: error: Job 7654044 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[256, 256],\n        hidden_dims_actor=[64, 64],\n        n_critics=2,\n        use_batch_norm=True,\n        use_weight_norm=True,\n        use_layer_norm=False,\n        pre_activation_bn=True,\n        normalize_last_layer=True,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g001-c000005",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 1,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 20910,
+        "relative_cost": 0.5
+      },
+      "cost": {
+        "tokens": 5609,
+        "prompt_tokens_estimate": 2310,
+        "completion_tokens_estimate": 3299,
+        "token_count_is_estimated": true,
+        "server_seconds": 186.53,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 234.0564140821807
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 2,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654059 exited (0) without result JSON: sbatch: error: Job 7654059 no longer found and exit code not found"
+        },
+        {
+          "phase": "static",
+          "attempt": 0,
+          "stage": "forbidden",
+          "error": "Forbidden pattern 'from ': XQC genes return plain dicts; no imports allowed."
+        }
+      ],
+      "error": "Slurm job 7654138 exited (0) without result JSON: sbatch: error: Job 7654138 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[256, 256],\n        hidden_dims_actor=[128, 128],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=True,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-6,\n        tau=0.005,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.01,\n        batch_size=256,\n        updates_per_step=1,\n    )"
+    },
+    {
+      "candidate_id": "steady-g001-c000006",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 1,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 2028,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2115,
+        "prompt_tokens_estimate": 1727,
+        "completion_tokens_estimate": 388,
+        "token_count_is_estimated": true,
+        "server_seconds": 22.09,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 42.04505244223401
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654060 exited (0) without result JSON: sbatch: error: Job 7654060 no longer found and exit code not found"
+        }
+      ],
+      "error": "Slurm job 7654234 exited (0) without result JSON: sbatch: error: Job 7654234 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[64, 64],\n        hidden_dims_actor=[32, 32],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=False,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g001-c000007",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 1,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 2028,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2126,
+        "prompt_tokens_estimate": 1727,
+        "completion_tokens_estimate": 399,
+        "token_count_is_estimated": true,
+        "server_seconds": 22.22,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 2.0369159979745746
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654058 exited (0) without result JSON: sbatch: error: Job 7654058 no longer found and exit code not found"
+        }
+      ],
+      "error": "Slurm job 7654253 exited (0) without result JSON: sbatch: error: Job 7654253 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[64, 64],\n        hidden_dims_actor=[32, 32],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=False,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g001-c000008",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 1,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 2028,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2125,
+        "prompt_tokens_estimate": 1727,
+        "completion_tokens_estimate": 398,
+        "token_count_is_estimated": true,
+        "server_seconds": 22.22,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 42.074102222919464
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654057 exited (0) without result JSON: sbatch: error: Job 7654057 no longer found and exit code not found"
+        }
+      ],
+      "error": "Slurm job 7654264 exited (0) without result JSON: sbatch: error: Job 7654264 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[64, 64],\n        hidden_dims_actor=[32, 32],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=False,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g002-c000009",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 2,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 20910,
+        "relative_cost": 0.5
+      },
+      "cost": {
+        "tokens": 5573,
+        "prompt_tokens_estimate": 2300,
+        "completion_tokens_estimate": 3273,
+        "token_count_is_estimated": true,
+        "server_seconds": 197.45,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 42.0680031538941
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 2,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654289 exited (0) without result JSON: sbatch: error: Job 7654289 no longer found and exit code not found"
+        },
+        {
+          "phase": "static",
+          "attempt": 0,
+          "stage": "syntax",
+          "error": "SyntaxError on line 1: invalid syntax."
+        }
+      ],
+      "error": "Slurm job 7654574 exited (0) without result JSON: sbatch: error: Job 7654574 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[256, 256],\n        hidden_dims_actor=[128, 128],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=True,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-6,\n        tau=0.005,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.01,\n        batch_size=256,\n        updates_per_step=1,\n    )"
+    },
+    {
+      "candidate_id": "steady-g002-c000010",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 2,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 2028,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2125,
+        "prompt_tokens_estimate": 1727,
+        "completion_tokens_estimate": 398,
+        "token_count_is_estimated": true,
+        "server_seconds": 22.31,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 42.03499649325386
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654288 exited (0) without result JSON: sbatch: error: Job 7654288 no longer found and exit code not found"
+        }
+      ],
+      "error": "Slurm job 7654594 exited (0) without result JSON: sbatch: error: Job 7654594 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[64, 64],\n        hidden_dims_actor=[32, 32],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=False,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g002-c000011",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 2,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 2028,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2115,
+        "prompt_tokens_estimate": 1727,
+        "completion_tokens_estimate": 388,
+        "token_count_is_estimated": true,
+        "server_seconds": 21.78,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 42.045674899127334
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654291 exited (0) without result JSON: sbatch: error: Job 7654291 no longer found and exit code not found"
+        }
+      ],
+      "error": "Slurm job 7654603 exited (0) without result JSON: sbatch: error: Job 7654603 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[64, 64],\n        hidden_dims_actor=[32, 32],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=False,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g002-c000012",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 2,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 2028,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2115,
+        "prompt_tokens_estimate": 1727,
+        "completion_tokens_estimate": 388,
+        "token_count_is_estimated": true,
+        "server_seconds": 21.939999999999998,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 10.035813149996102
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654290 exited (0) without result JSON: sbatch: error: Job 7654290 no longer found and exit code not found"
+        }
+      ],
+      "error": "Slurm job 7654611 exited (0) without result JSON: sbatch: error: Job 7654611 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[64, 64],\n        hidden_dims_actor=[32, 32],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=False,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g003-c000013",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 3,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 2028,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2115,
+        "prompt_tokens_estimate": 1727,
+        "completion_tokens_estimate": 388,
+        "token_count_is_estimated": true,
+        "server_seconds": 22.0,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 10.042906040791422
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654630 exited (0) without result JSON: sbatch: error: Job 7654630 no longer found and exit code not found"
+        }
+      ],
+      "error": "Slurm job 7654672 exited (0) without result JSON: sbatch: error: Job 7654672 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[64, 64],\n        hidden_dims_actor=[32, 32],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=False,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g003-c000014",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 3,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 2028,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2115,
+        "prompt_tokens_estimate": 1727,
+        "completion_tokens_estimate": 388,
+        "token_count_is_estimated": true,
+        "server_seconds": 22.34,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 42.035448853857815
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654633 exited (0) without result JSON: sbatch: error: Job 7654633 no longer found and exit code not found"
+        }
+      ],
+      "error": "Slurm job 7654675 exited (0) without result JSON: sbatch: error: Job 7654675 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[64, 64],\n        hidden_dims_actor=[32, 32],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=False,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g003-c000015",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 3,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 2028,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2125,
+        "prompt_tokens_estimate": 1727,
+        "completion_tokens_estimate": 398,
+        "token_count_is_estimated": true,
+        "server_seconds": 23.65,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 42.04557222081348
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654632 exited (0) without result JSON: sbatch: error: Job 7654632 no longer found and exit code not found"
+        }
+      ],
+      "error": "Slurm job 7654686 exited (0) without result JSON: sbatch: error: Job 7654686 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[64, 64],\n        hidden_dims_actor=[32, 32],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=False,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g003-c000016",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 3,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 2028,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2125,
+        "prompt_tokens_estimate": 1727,
+        "completion_tokens_estimate": 398,
+        "token_count_is_estimated": true,
+        "server_seconds": 22.45,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 42.03551760222763
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654631 exited (0) without result JSON: sbatch: error: Job 7654631 no longer found and exit code not found"
+        }
+      ],
+      "error": "Slurm job 7654697 exited (0) without result JSON: sbatch: error: Job 7654697 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[64, 64],\n        hidden_dims_actor=[32, 32],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=False,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g004-c000017",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 4,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 2028,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2126,
+        "prompt_tokens_estimate": 1727,
+        "completion_tokens_estimate": 399,
+        "token_count_is_estimated": true,
+        "server_seconds": 24.200000000000003,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 74.05152465496212
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654716 exited (0) without result JSON: sbatch: error: Job 7654716 no longer found and exit code not found"
+        }
+      ],
+      "error": "Slurm job 7654747 exited (0) without result JSON: sbatch: error: Job 7654747 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[64, 64],\n        hidden_dims_actor=[32, 32],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=False,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g004-c000018",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 4,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 2028,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2115,
+        "prompt_tokens_estimate": 1727,
+        "completion_tokens_estimate": 388,
+        "token_count_is_estimated": true,
+        "server_seconds": 25.77,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 330.06336755817756
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654715 exited (0) without result JSON: sbatch: error: Job 7654715 no longer found and exit code not found"
+        }
+      ],
+      "error": "Slurm job 7654775 exited (0) without result JSON: sbatch: error: Job 7654775 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[64, 64],\n        hidden_dims_actor=[32, 32],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=False,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g004-c000019",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 4,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 2028,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2115,
+        "prompt_tokens_estimate": 1727,
+        "completion_tokens_estimate": 388,
+        "token_count_is_estimated": true,
+        "server_seconds": 27.43,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 10.049056367948651
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654717 exited (0) without result JSON: sbatch: error: Job 7654717 no longer found and exit code not found"
+        }
+      ],
+      "error": "Slurm job 7654844 exited (0) without result JSON: sbatch: error: Job 7654844 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[64, 64],\n        hidden_dims_actor=[32, 32],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=False,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    },
+    {
+      "candidate_id": "steady-g004-c000020",
+      "parent_ids": [
+        "steady-seed"
+      ],
+      "island_id": "steady",
+      "generation": 4,
+      "operation": "mutation",
+      "algo": "xqc",
+      "model": "llama3.3",
+      "temperature": 0.2,
+      "fitness": {
+        "mean_reward": null,
+        "std_reward": null,
+        "mean_distance": null,
+        "mean_return_forward": null,
+        "mean_control_cost": null,
+        "foot_contact_0": null,
+        "foot_contact_1": null,
+        "param_count": 2028,
+        "relative_cost": 1.0
+      },
+      "cost": {
+        "tokens": 2115,
+        "prompt_tokens_estimate": 1727,
+        "completion_tokens_estimate": 388,
+        "token_count_is_estimated": true,
+        "server_seconds": 22.0,
+        "server_seconds_is_estimated": false,
+        "batch_size": 1,
+        "server_host": "atl1-1-03-015-16-0.pace.gatech.edu",
+        "eval_steps": 600000,
+        "train_time_sec": 42.038825190626085
+      },
+      "status": "invalid",
+      "repaired": false,
+      "repair_attempts": 1,
+      "repair_history": [
+        {
+          "phase": "runtime",
+          "attempt": 0,
+          "stage": "slurm",
+          "error": "Slurm job 7654714 exited (0) without result JSON: sbatch: error: Job 7654714 no longer found and exit code not found"
+        }
+      ],
+      "error": "Slurm job 7654847 exited (0) without result JSON: sbatch: error: Job 7654847 no longer found and exit code not found",
+      "code": "ALGO = \"xqc\"\n\ndef get_architecture_kwargs():\n    return dict(\n        hidden_dims_critic=[64, 64],\n        hidden_dims_actor=[32, 32],\n        n_critics=2,\n        use_batch_norm=False,\n        use_weight_norm=False,\n        use_layer_norm=False,\n        pre_activation_bn=False,\n        normalize_last_layer=False,\n        skip_connections=False,\n    )\n\ndef get_xqc_kwargs():\n    return dict(\n        actor_lr=1e-4,\n        critic_lr=1e-4,\n        temp_lr=1e-4,\n        lr_end=1e-5,\n        tau=0.01,\n        policy_delay=2,\n        init_temperature=0.1,\n        weight_decay=0.0,\n        batch_size=128,\n        updates_per_step=2,\n    )"
+    }
+  ],
+  "migrations": [],
+  "island_usage": {
+    "steady": {
+      "tokens": 54433,
+      "eval_steps": 12000000,
+      "server_seconds": 1053.4399999999996,
+      "wall_clock_seconds": 1144.5265953824855,
+      "static_repairs_succeeded": 0,
+      "runtime_repairs_succeeded": 0,
+      "status": "completed"
+    }
+  },
+  "completed": true
+}

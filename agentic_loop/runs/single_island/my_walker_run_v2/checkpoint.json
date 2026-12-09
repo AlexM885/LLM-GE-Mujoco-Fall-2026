@@ -1,0 +1,42 @@
+{
+  "generation": 0,
+  "island_index": 0,
+  "candidate_number": 0,
+  "populations": {
+    "steady": []
+  },
+  "inspirations": {
+    "steady": []
+  },
+  "island_usage": {
+    "steady": {
+      "tokens": 0,
+      "eval_steps": 0,
+      "server_seconds": 0.0,
+      "wall_clock_seconds": 0.0,
+      "static_repairs_succeeded": 0,
+      "runtime_repairs_succeeded": 0,
+      "status": "running"
+    }
+  },
+  "log": {
+    "condition": "single_island",
+    "algo": "xqc",
+    "environment": "Walker2d-v5",
+    "git_commit": "75c59d3f744fe03b7c85b2a00574906f53f07c5e",
+    "candidates": [],
+    "migrations": [],
+    "island_usage": {
+      "steady": {
+        "tokens": 0,
+        "eval_steps": 0,
+        "server_seconds": 0.0,
+        "wall_clock_seconds": 0.0,
+        "static_repairs_succeeded": 0,
+        "runtime_repairs_succeeded": 0,
+        "status": "running"
+      }
+    },
+    "completed": false
+  }
+}
