@@ -33,7 +33,7 @@ llm:
   crossover_instruction: Combine the strongest architectural and hyperparameter traits
     of both parents into one valid, parameter-efficient neural network gene.
 genome:
-  algo: xqc
+  algo: td3
   seed_network_xqc: sota/XQC/llmge/network.py
   seed_network_td3: sota/MujocoRL/network.py
   xqc_rules_file: templates/Mujoco/XQC_ConstantRules.txt
@@ -97,8 +97,8 @@ migration:
 evaluation:
   mode: slurm
   environment: Walker2d-v5
-  timesteps: 100000
-  num_seeds: 3
+  timesteps: 500000
+  num_seeds: 1
   eval_episodes: 10
   eval_max_steps: 1000
   eval_seed: 1000
@@ -109,7 +109,7 @@ evaluation:
   slurm_eval_script_xqc: scripts/mesb/xqc_gene.sbatch
   slurm_eval_script_td3: scripts/mesb/td3_gene.sbatch
   slurm_eval_flags: ''
-  timeout_seconds: 5400.0
+  timeout_seconds: 21600.0
   max_concurrent_evals: 4
 objectives:
   primary_fitness: mean_reward

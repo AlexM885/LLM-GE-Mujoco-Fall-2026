@@ -1,28 +1,46 @@
-ALGO = "xqc"
+import torch.nn as nn
+from stable_baselines3.td3.policies import TD3Policy
 
-def get_architecture_kwargs():
-    return dict(
-        hidden_dims_critic=[256, 256],
-        hidden_dims_actor=[128, 128],
-        n_critics=2,
-        use_batch_norm=False,
-        use_weight_norm=False,
-        use_layer_norm=True,
-        pre_activation_bn=False,
-        normalize_last_layer=False,
-        skip_connections=False,
-    )
+# --OPTION--
+# Mutated seed with deeper critic networks:
 
-def get_xqc_kwargs():
+HIDDEN_PI = [128, 128]
+HIDDEN_QF = [256, 256, 128]  # Added another layer to the critic network
+ACTIVATION = nn.ReLU
+N_CRITICS = 2
+
+class GenePolicy(TD3Policy):
+    def __init__(self, *args, **kwargs):
+        super().__init__(
+            *args,
+            **kwargs,
+            activation_fn=ACTIVATION,
+            net_arch=dict(
+                pi=HIDDEN_PI,
+                qf=HIDDEN_QF
+            ),
+            n_critics=N_CRITICS,
+        )
+
+def get_policy_kwargs():
+    return {
+        "policy_class": GenePolicy
+    }
+
+def get_td3_kwargs():
+    # Adjusted learning rate and increased buffer size for more stable learning
     return dict(
-        actor_lr=1e-4,
-        critic_lr=1e-4,
-        temp_lr=1e-4,
-        lr_end=1e-6,
-        tau=0.005,
-        policy_delay=2,
-        init_temperature=0.1,
-        weight_decay=0.01,
+        learning_rate=2e-4,
+        buffer_size=2_000_000,
+        learning_starts=50_000,
         batch_size=256,
-        updates_per_step=1,
+        tau=0.005,
+        gamma=0.99,
+        train_freq=1,
+        gradient_steps=1,
+        policy_delay=2,
+        target_policy_noise=0.2,
+        target_noise_clip=0.5,
+        exploration_noise=0.1,
+        verbose=0,
     )

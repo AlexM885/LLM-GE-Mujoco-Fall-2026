@@ -1,0 +1,49 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/storage/ice1/8/1/amishra447/LLM-GE-Mujoco-Fall-2026/agentic_loop/run.py", line 1111, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/storage/ice1/8/1/amishra447/LLM-GE-Mujoco-Fall-2026/agentic_loop/run.py", line 1105, in main
+    return run(config, check_server=args.check_server)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/storage/ice1/8/1/amishra447/LLM-GE-Mujoco-Fall-2026/agentic_loop/run.py", line 839, in run
+    for cid, res in pool.map(_run_eval, compliant):
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hice1/amishra447/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/concurrent/futures/_base.py", line 619, in result_iterator
+    yield _result_or_cancel(fs.pop())
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hice1/amishra447/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/concurrent/futures/_base.py", line 317, in _result_or_cancel
+    return fut.result(timeout)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/hice1/amishra447/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/concurrent/futures/_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/hice1/amishra447/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+  File "/home/hice1/amishra447/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/storage/ice1/8/1/amishra447/LLM-GE-Mujoco-Fall-2026/agentic_loop/run.py", line 822, in _run_eval
+    res = evaluate_gene(
+          ^^^^^^^^^^^^^^
+  File "/storage/ice1/8/1/amishra447/LLM-GE-Mujoco-Fall-2026/agentic_loop/evaluate.py", line 405, in evaluate_gene
+    results_io = _load_results_io(config.repo_root)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/storage/ice1/8/1/amishra447/LLM-GE-Mujoco-Fall-2026/agentic_loop/evaluate.py", line 26, in _load_results_io
+    spec.loader.exec_module(module)
+  File "<frozen importlib._bootstrap_external>", line 999, in exec_module
+  File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+  File "/storage/ice1/8/1/amishra447/LLM-GE-Mujoco-Fall-2026/sota/MujocoRL/results_io.py", line 68, in <module>
+    @dataclass(frozen=True)
+     ^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hice1/amishra447/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/dataclasses.py", line 1265, in wrap
+    return _process_class(cls, init, repr, eq, order, unsafe_hash,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hice1/amishra447/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/dataclasses.py", line 983, in _process_class
+    and _is_type(type, cls, dataclasses, dataclasses.KW_ONLY,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hice1/amishra447/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/dataclasses.py", line 749, in _is_type
+    ns = sys.modules.get(cls.__module__).__dict__
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'NoneType' object has no attribute '__dict__'. Did you mean: '__dir__'?
