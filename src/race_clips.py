@@ -208,3 +208,151 @@ def policy_accuracy(rows: Iterable[dict]) -> list[dict]:
     for r in rows:
         per[r["policy"]].append(int(r["correct"]))
     return [{"policy": p, "n": len(v), "accuracy": sum(v) / len(v)} for p, v in sorted(per.items())]
+
+
+# ============================================================================= #
+# Speed-estimation probe: ONE clip at a time, the model answers a number (m/s).
+# Truth is the same measured window speed the race probe used.
+#
+# Primary score per policy = Spearman rank correlation between the model's estimates and
+# the true speeds over that policy's windows. It is scale free (so it is immune to the
+# "small numbers are easier to guess" problem of absolute error) and a constant answer
+# scores 0, so a model cannot win by always saying "8". Percentage error (relative, so a
+# 1 m/s miss on a 3 m/s clip counts more than on a 10 m/s clip) is reported alongside.
+# ============================================================================= #
+SPEED_PROMPT_VERSION = "v1-numeric-speed"
+SPEED_SYSTEM = "You are a careful visual observer. Answer with a single number."
+Q_SPEED = ("A simulated robot runs from left to right. The camera is fixed and the view is "
+           "{width:g} metres wide. The frames cover {seconds:.1f} seconds in total. "
+           "About how fast does the robot move forward, in metres per second? "
+           "Give your best estimate even if unsure. Answer with a single number only (metres per second).")
+STEADY_FROM = 200          # windows starting at/after this env step are steady running
+
+
+def shown_duration(n_total: int, n_sent: int, stride: int = 2, dt: float = 0.05) -> float:
+    """Seconds between the first and last frame that the arm actually receives
+    (an 8-image arm sees frames 0,2,..,14 of 16, i.e. 1.4 s, not 1.5 s)."""
+    idx = [i for i in range(n_total)]
+    idx = pipeline_subset([str(i) for i in idx], n_sent)
+    first, last = int(idx[0]), int(idx[-1])
+    return (last - first) * stride * dt
+
+
+def speed_question(view_width_m: float, seconds: float) -> str:
+    return Q_SPEED.format(width=view_width_m, seconds=seconds)
+
+
+_NUM = r"\d+(?:\.\d+)?"
+_UNIT = r"(m/s|mps|metres? per second|meters? per second|km/h|kph|mph)"
+_TO_MS = {"km/h": 1 / 3.6, "kph": 1 / 3.6, "mph": 0.44704}
+
+
+def parse_speed(text: str | None, max_speed: float = 60.0) -> float | None:
+    """Speed in m/s from a free-text answer, or None.
+
+    Prefers the LAST number that carries a unit (the conclusion, not an echo of "1.5 seconds"),
+    then the last bare number. A range 'a-b' / 'a to b' becomes its midpoint. Values outside
+    [0, max_speed] are treated as unparsed."""
+    t = (text or "").lower().replace(",", "")
+    val = None
+    hits = list(re.finditer(rf"({_NUM})(?:\s*(?:-|–|to)\s*({_NUM}))?\s*{_UNIT}", t))
+    if hits:
+        m = hits[-1]
+        a = float(m.group(1))
+        v = (a + float(m.group(2))) / 2 if m.group(2) else a
+        val = v * _TO_MS.get(m.group(3), 1.0)
+    else:
+        rng = list(re.finditer(rf"({_NUM})\s*(?:-|–|to)\s*({_NUM})", t))
+        if rng:
+            val = (float(rng[-1].group(1)) + float(rng[-1].group(2))) / 2
+        else:
+            nums = re.findall(_NUM, t)
+            if nums:
+                val = float(nums[-1])
+    if val is None or not (0.0 <= val <= max_speed):
+        return None
+    return val
+
+
+def log_ratio(est: float, true: float, floor: float = 0.1) -> float:
+    """ln(est / true): symmetric in over- and under-estimation (x2 and x0.5 cost the same)."""
+    return math.log(max(est, floor) / true)
+
+
+def abs_pct_error(est: float, true: float) -> float:
+    return abs(est - true) / true
+
+
+def _ranks(v: Sequence[float]) -> list[float]:
+    order = sorted(range(len(v)), key=lambda i: v[i])
+    out = [0.0] * len(v)
+    i = 0
+    while i < len(v):
+        j = i
+        while j + 1 < len(v) and v[order[j + 1]] == v[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            out[order[k]] = (i + j) / 2 + 1
+        i = j + 1
+    return out
+
+
+def spearman(a: Sequence[float], b: Sequence[float]) -> float:
+    """Spearman rank correlation; 0.0 when undefined (constant answers, fewer than 3 points)."""
+    if len(a) != len(b) or len(a) < 3:
+        return 0.0
+    ra, rb = _ranks(a), _ranks(b)
+    ma, mb = sum(ra) / len(ra), sum(rb) / len(rb)
+    sa = math.sqrt(sum((x - ma) ** 2 for x in ra))
+    sb = math.sqrt(sum((y - mb) ** 2 for y in rb))
+    if sa == 0 or sb == 0:
+        return 0.0
+    return sum((x - ma) * (y - mb) for x, y in zip(ra, rb)) / (sa * sb)
+
+
+def _median(v: Sequence[float]) -> float:
+    s = sorted(v)
+    n = len(s)
+    return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+
+
+def rho_with_fill(rows: Sequence[dict]) -> float:
+    """Spearman over rows with `est` (None = unparsed) and `true`.
+    An unparsed answer is replaced by the median of that policy's parsed answers (no
+    information, so refusing to answer cannot raise the score); < 3 parsed -> 0."""
+    parsed = [r["est"] for r in rows if r["est"] is not None]
+    if len(parsed) < 3:
+        return 0.0
+    fill = _median(parsed)
+    return spearman([fill if r["est"] is None else r["est"] for r in rows], [r["true"] for r in rows])
+
+
+def speed_policy_scores(rows: Iterable[dict], steady_from: int = STEADY_FROM,
+                        tol: float = 0.25) -> list[dict]:
+    """One record per policy (the independent unit for the statistics)."""
+    per: dict[str, list[dict]] = defaultdict(list)
+    for r in rows:
+        per[r["policy"]].append(r)
+    out = []
+    for p, rs_ in sorted(per.items()):
+        parsed = [r for r in rs_ if r["est"] is not None]
+        steady = [r for r in rs_ if r["start_step"] >= steady_from]
+        apes = [abs_pct_error(r["est"], r["true"]) for r in parsed]
+        out.append({
+            "policy": p, "n": len(rs_), "parsed": len(parsed),
+            "rho": rho_with_fill(rs_), "rho_steady": rho_with_fill(steady),
+            "median_ape": _median(apes) if apes else float("nan"),
+            "within_tol": sum(a <= tol for a in apes) / len(rs_),      # unparsed count as outside
+            "median_log_ratio": _median([log_ratio(r["est"], r["true"]) for r in parsed]) if parsed else float("nan"),
+        })
+    return out
+
+
+def oracle_constant_within(truths: Sequence[float], tol: float = 0.25) -> float:
+    """Best share of clips within +-tol of the truth that ANY single constant answer could reach
+    (uses the truths, so it is an upper bound on the 'always say one number' shortcut)."""
+    ts = [t for t in truths if t > 0]
+    if not ts:
+        return 0.0
+    cands = set(ts) | {x * 0.05 for x in range(int(min(ts) / 0.05), int(max(ts) / 0.05) + 2)}
+    return max(sum(abs(c - t) / t <= tol for t in ts) for c in cands) / len(ts)
