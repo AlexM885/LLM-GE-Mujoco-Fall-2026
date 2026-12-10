@@ -52,7 +52,17 @@ from agentic_loop.config import load_config
 load_config(sys.argv[1], condition=sys.argv[2])
 ' "$CONFIG" "$CONDITION"
 
+BASE_RUN_NAME="$RUN_NAME"
 RUN_DIR="$REPO_ROOT/agentic_loop/runs/$CONDITION/$RUN_NAME"
+if [[ -e "$RUN_DIR" ]]; then
+    SUFFIX=2
+    while [[ -e "$REPO_ROOT/agentic_loop/runs/$CONDITION/${BASE_RUN_NAME}_${SUFFIX}" ]]; do
+        SUFFIX=$((SUFFIX + 1))
+    done
+    RUN_NAME="${BASE_RUN_NAME}_${SUFFIX}"
+    RUN_DIR="$REPO_ROOT/agentic_loop/runs/$CONDITION/$RUN_NAME"
+    echo "Run folder '$BASE_RUN_NAME' already exists; using '$RUN_NAME' instead."
+fi
 SLURM_LOG_DIR="$RUN_DIR/slurm_logs"
 mkdir -p "$SLURM_LOG_DIR"
 

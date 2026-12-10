@@ -1,9 +1,15 @@
 """Fast validation and Pareto-selection checks for XQC and TD3 neural-net genes."""
 
+import concurrent.futures
 import dataclasses
+import json
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from agentic_loop.config import load_config
+from agentic_loop.evaluate import _load_results_io
 from agentic_loop.run import _load_rules_text, _pareto_fronts
 from agentic_loop.validate import extract_gene_code, validate_gene
 
@@ -108,6 +114,33 @@ class EvolutionLogicTests(unittest.TestCase):
             self.assertNotIn("shown chunk", rules)
             self.assertNotIn("defines exactly one function", rules)
             self.assertIn(expected, rules)
+
+    def test_load_results_io_is_thread_safe_and_reads_outcome(self):
+        sys.modules.pop("agentic_results_io", None)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            modules = list(pool.map(lambda _: _load_results_io(self.td3_config.repo_root), range(4)))
+        self.assertEqual(len({id(m) for m in modules}), 1)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_path = Path(tmpdir) / "gene.json"
+            out_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "gene_id": "steady-g000-c000001",
+                        "status": "success",
+                        "mean_reward": 3645.65,
+                        "std_reward": 193.12,
+                        "behavior": {
+                            "foot_contact_0": 0.29,
+                            "foot_contact_1": 0.19,
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            outcome = modules[0].read_outcome(out_path, "steady-g000-c000001")
+            self.assertTrue(outcome.ok)
+            self.assertAlmostEqual(outcome.payload["mean_reward"], 3645.65)
 
 
 if __name__ == "__main__":

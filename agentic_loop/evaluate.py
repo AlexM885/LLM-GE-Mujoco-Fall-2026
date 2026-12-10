@@ -9,6 +9,7 @@ import os
 import shlex
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -16,15 +17,32 @@ from typing import Any
 from agentic_loop.config import AgenticConfig
 from agentic_loop.validate import ValidationResult
 
+_RESULTS_IO_LOCK = threading.Lock()
+
 
 def _load_results_io(repo_root: Path):
-    path = repo_root / "sota" / "MujocoRL" / "results_io.py"
-    spec = importlib.util.spec_from_file_location("agentic_results_io", str(path))
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Could not load {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    """Load and cache sota/MujocoRL/results_io.py safely across worker threads."""
+    module_name = "agentic_results_io"
+    with _RESULTS_IO_LOCK:
+        cached = sys.modules.get(module_name)
+        if cached is not None:
+            return cached
+        repo_str = str(repo_root)
+        if repo_str not in sys.path:
+            sys.path.insert(0, repo_str)
+        path = repo_root / "sota" / "MujocoRL" / "results_io.py"
+        spec = importlib.util.spec_from_file_location(module_name, str(path))
+        if spec is None or spec.loader is None:
+            raise RuntimeError(f"Could not load {path}")
+        module = importlib.util.module_from_spec(spec)
+        # Register before exec_module so @dataclass with future annotations resolves __module__.
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(module_name, None)
+            raise
+        return module
 
 
 def _first_job_id(text: str | None) -> str | None:
