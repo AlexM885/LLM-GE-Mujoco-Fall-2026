@@ -1,0 +1,10 @@
+run_name=my_walker_td3
+condition=single_island
+config=/home/hice1/amishra447/scratch/LLM-GE-Mujoco-Fall-2026/agentic_loop/config.yaml
+wall_time=08:00:00
+chain=1
+port=8301
+eval_mode=slurm
+submitted_at=2026-12-09T11:14:04-05:00
+git_commit=aa9675f9a
+job_ids=7660337

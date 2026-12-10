@@ -1,0 +1,143 @@
+paths:
+  repo_root: ..
+  results_directory: agentic_loop/runs
+  run_directory: /home/hice1/amishra447/scratch/LLM-GE-Mujoco-Fall-2026/agentic_loop/runs/single_island/my_walker_td3
+  scratch_directory: /tmp/agentic_loop
+  hostname_file: /home/hice1/amishra447/scratch/LLM-GE-Mujoco-Fall-2026/agentic_loop/runs/single_island/my_walker_td3/hostname.log
+  resume_directory: ''
+llm:
+  backend: local_server
+  server_host: ''
+  server_port: 8301
+  generate_endpoint: /generate
+  health_endpoint: /
+  request_timeout_seconds: 300.0
+  retries: 3
+  retry_backoff_seconds: 10.0
+  max_concurrent_requests: 1
+  health_retry_seconds: 1800.0
+  health_request_timeout_seconds: 10.0
+  health_check_interval_seconds: 10.0
+  recovery_attempts: 3
+  available_models:
+  - llama3.3
+  default_model: llama3.3
+  default_temperature: 0.2
+  default_top_p: 0.15
+  max_new_tokens: 1648
+  chars_per_token_estimate: 4
+  max_static_repairs: 4
+  max_runtime_repairs: 1
+  mutation_instruction: Mutate the parent neural network gene to improve MuJoCo reward/speed
+    while keeping actor parameter count low.
+  crossover_instruction: Combine the strongest architectural and hyperparameter traits
+    of both parents into one valid, parameter-efficient neural network gene.
+genome:
+  algo: td3
+  seed_network_xqc: sota/XQC/llmge/network.py
+  seed_network_td3: sota/MujocoRL/network.py
+  xqc_rules_file: templates/Mujoco/XQC_ConstantRules.txt
+  td3_rules_file: templates/Mujoco/ConstantRules.txt
+  mock_xqc_files:
+  - agentic_loop/mock_genes/xqc_compact.py.txt
+  - agentic_loop/mock_genes/xqc_skip.py.txt
+  mock_td3_files:
+  - agentic_loop/mock_genes/td3_compact.py.txt
+  max_actor_params: 0
+  max_xqc_relative_cost: 2.0
+islands:
+  count: 1
+  definitions:
+  - id: steady
+    strategy_prompt_file: agentic_loop/prompts/steady.txt
+    model: llama3.3
+    temperature: 0.2
+    population_min: 4
+    population_max: 8
+    population_size: 6
+    token_allowance: 250000
+    eval_step_allowance: 25000000
+  - id: efficient
+    strategy_prompt_file: agentic_loop/prompts/efficient.txt
+    model: llama3.3
+    temperature: 0.4
+    population_min: 4
+    population_max: 8
+    population_size: 6
+    token_allowance: 250000
+    eval_step_allowance: 25000000
+  - id: explorer
+    strategy_prompt_file: agentic_loop/prompts/explorer.txt
+    model: llama3.3
+    temperature: 0.7
+    population_min: 4
+    population_max: 8
+    population_size: 6
+    token_allowance: 250000
+    eval_step_allowance: 25000000
+evolution:
+  generations: 5
+  candidates_per_cycle: 4
+  elite_fraction: 0.25
+  crossover_probability: 0.35
+  random_seed_list:
+  - 11
+  - 23
+  - 37
+  memory_enabled: true
+  code_character_limit: 20000
+migration:
+  enabled: true
+  schedule_fractions:
+  - 0.5
+  number_migrating: 1
+  selection_rule: pareto_front_1
+  show_migrants_as: parents_and_inspiration
+  max_inspiration_code_characters: 2000
+evaluation:
+  mode: slurm
+  environment: Walker2d-v5
+  timesteps: 500000
+  num_seeds: 1
+  eval_episodes: 10
+  eval_max_steps: 1000
+  eval_seed: 1000
+  xqc_seed: 0
+  xqc_eval_interval: 25000
+  device: cuda
+  python_cmd: ''
+  slurm_eval_script_xqc: scripts/mesb/xqc_gene.sbatch
+  slurm_eval_script_td3: scripts/mesb/td3_gene.sbatch
+  slurm_eval_flags: ''
+  timeout_seconds: 21600.0
+  max_concurrent_evals: 4
+objectives:
+  primary_fitness: mean_reward
+  minimize_param_count: true
+  per_island_budget_server_seconds: 7200.0
+  per_island_budget_wall_seconds: 21600.0
+slurm:
+  partition: ice-cpu
+  cpu_features: ''
+  qos: ''
+  nodes: 1
+  tasks: 1
+  cpus_per_task: 4
+  memory: 16G
+  time_limit: 08:00:00
+  probe_time_limit: 00:05:00
+  probe_wait_seconds: 1800
+  probe_poll_interval_seconds: 10
+  array_task_count: 1
+  array_concurrency_limit: 3
+  job_name: agentic-loop
+  output_directory: run_job_outputs/agentic_loop
+reporting:
+  plot_title: Agentic Island MuJoCo Evolution
+  plot_x_label: Generation
+  plot_y_label: Mean reward
+  plot_width_inches: 10.0
+  plot_height_inches: 5.0
+  plot_dpi: 150
+  plot_grid_alpha: 0.25
+condition: single_island
