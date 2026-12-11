@@ -54,3 +54,29 @@ candidates removed during evolution and cannot reconstruct the full history.
 Run the reporting regression checks:
 
     py -m pytest --noconftest tests/test_migration_report.py -q
+
+### Migration contribution timeline
+
+The report includes two additional charts. migration_timeline.svg shows the first
+arrival, first retained arrival, and first evaluated direct offspring of each
+import. offspring_by_generation.svg stacks unique migrant-produced offspring by
+destination island and evaluation cycle. Both carry synthetic labels for sample
+data and can be used as standalone graphics.
+
+Charts use one-based evaluation cycles. Child generation 0 appears in cycle 1.
+Migration event generation 1 means a transfer after cycle 1. A child at generation
+1 therefore appears in cycle 2, one cycle after that retained arrival.
+
+The per-import CSV/JSON adds the first arrival, first offspring generation/cycle,
+and cycles from first retention to first offspring. Status distinguishes dropped
+imports, retained imports with subsequent evaluations but no recorded direct
+offspring, and late arrivals without later evaluations.
+
+timeline.csv contains one row per recorded cycle and island, including evaluated
+child counts and deduplicated migrant-produced offspring counts. Missing or failed
+evaluations cannot be distinguished from an unobserved cycle using these files.
+The chart preserves numeric spacing when cycle indices have gaps.
+
+The timeline displays up to 40 imports, ordered by first arrival; the complete
+CSV/JSON includes all imports. Counts cover direct evaluated offspring and
+deduplicate crossover children that used two imported parents.
