@@ -1,0 +1,62 @@
+{
+  "data_kind": "synthetic",
+  "records": [
+    {
+      "child_gene_id": "a0",
+      "island_id": "A",
+      "generation": 0,
+      "parent_gene_ids": []
+    },
+    {
+      "child_gene_id": "b0",
+      "island_id": "B",
+      "generation": 0,
+      "parent_gene_ids": []
+    },
+    {
+      "child_gene_id": "c0",
+      "island_id": "C",
+      "generation": 0,
+      "parent_gene_ids": []
+    },
+    {
+      "child_gene_id": "cweak",
+      "island_id": "C",
+      "generation": 0,
+      "parent_gene_ids": []
+    },
+    {
+      "child_gene_id": "a1",
+      "island_id": "A",
+      "generation": 1,
+      "parent_gene_ids": [
+        "a0"
+      ]
+    },
+    {
+      "child_gene_id": "b1",
+      "island_id": "B",
+      "generation": 1,
+      "parent_gene_ids": [
+        "b0"
+      ]
+    },
+    {
+      "child_gene_id": "b2",
+      "island_id": "B",
+      "generation": 2,
+      "parent_gene_ids": [
+        "b1"
+      ]
+    },
+    {
+      "child_gene_id": "c2",
+      "island_id": "C",
+      "generation": 2,
+      "parent_gene_ids": [
+        "c0",
+        "cweak"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "data_kind": "synthetic",
+  "records": [
+    {
+      "source_island": "A",
+      "destination_island": "B",
+      "original_gene_id": "a0",
+      "imported_gene_id": "B-import-a0",
+      "retained": true,
+      "generation": 1
+    },
+    {
+      "source_island": "C",
+      "destination_island": "B",
+      "original_gene_id": "cweak",
+      "imported_gene_id": "B-import-cweak",
+      "retained": false,
+      "generation": 1
+    },
+    {
+      "source_island": "A",
+      "destination_island": "A",
+      "original_gene_id": "a0",
+      "imported_gene_id": "A-import-a0",
+      "retained": true,
+      "generation": 1
+    },
+    {
+      "source_island": "A",
+      "destination_island": "B",
+      "original_gene_id": "a0",
+      "imported_gene_id": "B-import-a0",
+      "retained": true,
+      "generation": 2
+    },
+    {
+      "source_island": "B",
+      "destination_island": "C",
+      "original_gene_id": "b1",
+      "imported_gene_id": "C-import-b1",
+      "retained": true,
+      "generation": 2
+    },
+    {
+      "source_island": "A",
+      "destination_island": "C",
+      "original_gene_id": "a1",
+      "imported_gene_id": "C-import-a1",
+      "retained": true,
+      "generation": 3
+    }
+  ]
+}
