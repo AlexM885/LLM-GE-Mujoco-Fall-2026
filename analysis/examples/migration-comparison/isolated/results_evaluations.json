@@ -1,0 +1,77 @@
+{
+  "data_kind": "synthetic",
+  "records": [
+    {
+      "gene_id": "a0",
+      "island_id": "A",
+      "generation": 0,
+      "fitness": {
+        "accuracy": 60,
+        "parameters": 100
+      }
+    },
+    {
+      "gene_id": "b0",
+      "island_id": "B",
+      "generation": 0,
+      "fitness": {
+        "accuracy": 55,
+        "parameters": 100
+      }
+    },
+    {
+      "gene_id": "c0",
+      "island_id": "C",
+      "generation": 0,
+      "fitness": {
+        "accuracy": 58,
+        "parameters": 100
+      }
+    },
+    {
+      "gene_id": "cweak",
+      "island_id": "C",
+      "generation": 0,
+      "fitness": {
+        "accuracy": 50,
+        "parameters": 100
+      }
+    },
+    {
+      "gene_id": "a1",
+      "island_id": "A",
+      "generation": 1,
+      "fitness": {
+        "accuracy": 71,
+        "parameters": 80
+      }
+    },
+    {
+      "gene_id": "b1",
+      "island_id": "B",
+      "generation": 1,
+      "fitness": {
+        "accuracy": 70,
+        "parameters": 100
+      }
+    },
+    {
+      "gene_id": "b2",
+      "island_id": "B",
+      "generation": 2,
+      "fitness": {
+        "accuracy": 72,
+        "parameters": 100
+      }
+    },
+    {
+      "gene_id": "c2",
+      "island_id": "C",
+      "generation": 2,
+      "fitness": {
+        "accuracy": 69,
+        "parameters": 60
+      }
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "data_kind": "synthetic",
+  "records": [
+    {
+      "gene_id": "b2",
+      "island_id": "B",
+      "generation": 2,
+      "fitness": {
+        "accuracy": 76,
+        "parameters": 110
+      }
+    },
+    {
+      "gene_id": "c2",
+      "island_id": "C",
+      "generation": 2,
+      "fitness": {
+        "accuracy": 75,
+        "parameters": 90
+      }
+    }
+  ]
+}
