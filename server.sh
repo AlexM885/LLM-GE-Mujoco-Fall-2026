@@ -7,42 +7,10 @@
 #SBATCH --mem 160G
 #SBATCH -c 16
 #SBATCH --output=run_job_outputs/server/slurm-%j.out
-echo "launching LLM Server"
-
-# Optional chained submission count to work around walltime limits
-COUNT=${1:-1}
-
-hostname
-
-module load cuda
-module load uv
-
-# Make sure CUDA can see all GPUs
-export CUDA_VISIBLE_DEVICES=0,1
-export UV_CACHE_DIR="${TMPDIR:-${SLURM_TMPDIR:-/tmp}}/uv-cache-${SLURM_JOB_ID:-$$}"
-mkdir -p "$UV_CACHE_DIR"
-echo "Using UV cache: $UV_CACHE_DIR"
-
-export SERVER_HOSTNAME=$(hostname)
-
-HOSTNAME_FILE=$(pwd)"/hostname.log"
-
-# Write hostname to file so tests can find the server
-echo "$SERVER_HOSTNAME" > "$HOSTNAME_FILE"
-echo "Wrote hostname to $HOSTNAME_FILE"
-
-# Log the island controller setting for debugging
-echo "SUBMIT_ISLAND_CONTROLLER=${SUBMIT_ISLAND_CONTROLLER:-<not set>}"
-
-# Controller submission is opt-in; run.sh starts the requested evolution run.
-if [ "${SUBMIT_ISLAND_CONTROLLER:-0}" = "1" ]; then
-    # Submit the paired island-controller job from here so the two stay in sync.
-    echo "Submitting island controller (count=$COUNT)"
-    sbatch island_controller.sbatch "$COUNT" "$SLURM_JOB_ID"
+# Forward the original entry point to its subsystem folder.
+if [[ -n "${SLURM_JOB_ID:-}" ]]; then
+  REPO_DIR="${LLMGE_REPO_ROOT:-${SLURM_SUBMIT_DIR:?Submit from the repository root}}"
 else
-    echo "Skipping island controller submission (SUBMIT_ISLAND_CONTROLLER=${SUBMIT_ISLAND_CONTROLLER})"
+  REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fi
-
-export LLMGE_PORT="${LLMGE_PORT:-8169}"
-echo "Starting LLM server on port ${LLMGE_PORT}"
-uv run python -m uvicorn server:app --host "$SERVER_HOSTNAME" --port "$LLMGE_PORT" --workers 1
+exec bash "$REPO_DIR/scripts/cluster/server.sh" "$@"

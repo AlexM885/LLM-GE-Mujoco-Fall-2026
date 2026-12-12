@@ -5,21 +5,10 @@
 #SBATCH -c 4
 #SBATCH -N 1
 #SBATCH --output=run_job_outputs/islands/slurm-%j.out
-echo "launching LLM Guided Evolution"
-hostname
-module load uv
-module load cuda
-
-export UV_CACHE_DIR="${TMPDIR:-${SLURM_TMPDIR:-/tmp}}/uv-cache-${SLURM_JOB_ID:-$$}"
-mkdir -p "$UV_CACHE_DIR"
-echo "Using UV cache: $UV_CACHE_DIR"
-
-export SERVER_HOSTNAME=$(hostname)
-export HF_HOME=/storage/ice-shared/vip-vvk/llm_storage/
-export LLMGE_PORT="${LLMGE_PORT:-8169}"
-
-uv run python run_improved.py \
-	--checkpoints mujoco_islands_run/island_llama3_Mujoco-Normal \
-	--global_path mujoco_islands_run/global_data \
-	--llm_model llama3 \
-	--prompt_group Mujoco/Normal
+# Forward the original entry point to its subsystem folder.
+if [[ -n "${SLURM_JOB_ID:-}" ]]; then
+  REPO_DIR="${LLMGE_REPO_ROOT:-${SLURM_SUBMIT_DIR:?Submit from the repository root}}"
+else
+  REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
+exec bash "$REPO_DIR/scripts/cluster/run.sh" "$@"
